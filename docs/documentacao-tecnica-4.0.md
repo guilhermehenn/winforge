@@ -264,7 +264,7 @@ No menu de texto, o caminho é o mesmo até a função do módulo: `Invoke-WinFo
 
 **Para desenvolver:** qualquer editor que siga o `.editorconfig`. O código precisa rodar no PowerShell 5.1 ([seção 20](#20-regras-de-engenharia)). Os módulos que não dependem do Windows (a navegação, os textos, o visual, os cálculos da nota) carregam também no PowerShell 7 de outro sistema, o que ajuda a conferir uma mudança fora do Windows.
 
-**O repositório** (120 arquivos no git):
+**O repositório:**
 
 | Caminho | O que é | Vai no zip |
 |---|---|---|
@@ -281,7 +281,7 @@ No menu de texto, o caminho é o mesmo até a função do módulo: `Invoke-WinFo
 | `README*.md`, `CHANGELOG.md`, `LICENSE` | Para quem usa (o CHANGELOG do zip leva só as cinco builds mais recentes) | sim |
 | `catalog/catalog.json` | A cópia online da lista de programas essenciais e das datas de suporte do Windows | não (é baixado) |
 | `tools/` | Assinatura, o zip da versão, as traduções e o modelo `WinForge.pot` | não |
-| `docs/` | Os documentos do ciclo da 4.0, este incluído, e o índice deles (`docs/README.md`) | não |
+| `docs/` | A documentação técnica, o mapa de funcionalidades e o índice (`docs/README.md`) | não |
 | `.editorconfig`, `.gitattributes`, `.gitignore` | As regras dos arquivos | não |
 
 O que vai no zip é decidido num lugar só: `Get-WinForgePackageFiles` (`Install.psm1`), que o instalador e o `tools/New-WinForgePackage.ps1` usam.
@@ -730,7 +730,7 @@ E as marcas: `Recommended` (4 ajustes), `Cosmetic` (13: só a aparência da barr
 
 **As teclas que trocam o idioma do teclado** não são uma chave: gravam por `Write-WinForgeChoiceValues`, com os valores, os caminhos e a ordem de `Get-WinForgeChoiceSpec`, e anotam no Histórico o que havia antes (`Read-WinForgeChoiceValues`) e o que foi escolhido.
 
-**A cor de destaque se escolhe nas Configurações do Windows:** a linha Cor de destaque, em Cores e transparência, é um atalho para as Cores (`ms-settings:colors`). O Windows não tem um jeito documentado de um programa trocar a cor: os valores do registro (`AccentColorMenu`, `AccentPalette`, os do DWM) não são documentados, a paleta de tons é o Windows que calcula, e a troca por eles nem sempre aparece na hora. A troca pelo WinForge saiu na R60.
+**A cor de destaque se escolhe nas Configurações do Windows:** a linha Cor de destaque, em Cores e transparência, é um atalho para as Cores (`ms-settings:colors`). O Windows não tem um jeito documentado de um programa trocar a cor: os valores do registro (`AccentColorMenu`, `AccentPalette`, os do DWM) não são documentados, a paleta de tons é o Windows que calcula, e a troca por eles nem sempre aparece na hora. A troca pelo WinForge foi retirada na 4.0.
 
 ## 15. Histórico de mudanças e desfazer
 

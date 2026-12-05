@@ -1,22 +1,6 @@
 # WinForge 4.0 — mapa de funcionalidades
 
-O mapa do que o WinForge faz hoje, feito pela visão de produto em 18/11/2026, sobre a Build 4.0. Para cada função, ele diz o que ela faz, onde aparece e com quem conversa. As lacunas de integração encontradas estão no fim, com o que foi feito e o que ficou para depois.
-
-**Conferido de novo na R29 (20/11/2026):** cada item, a frase inteira, o grupo e o Administrador, contra a tabela de navegação do código; os 53 ajustes em 10 grupos. Mudou a frase de Versão e pastas (da R25), a conta dos textos e o fim do Otimizar (da R28).
-
-**Atualizado na R36 (20/11/2026):** as seis funções novas (a ativação do Windows, a integridade da memória, Reparar o Instalador de Aplicativo, Manter programas na versão atual, Destravar a impressão e Acertar a data e a hora), a conta dos itens e a dos textos.
-
-**Atualizado na R52 (22/11/2026):** Aplicar ajustes recomendados sem Administrador, o resumo do alto e a chave na própria linha em Ajustes do Windows e na Personalização, e a conta dos textos.
-
-**Atualizado na R55 (22/11/2026):** a ordem da Busca (a página achada pelo nome e, logo depois, o caminho recomendado dela) e a linha de cima de cada resultado, com o grupo do ajuste.
-
-**Atualizado na R54 (22/11/2026):** o aviso de versão nova no monitor (uma conferência a mais) e o resumo do Sobre o WinForge.
-
-**Atualizado na R53 (22/11/2026):** a cor de destaque nas amostras da própria linha, com o desfazer no Histórico de mudanças (e o das teclas do idioma), e a frase curta de cada chave. O desfazer das duas saiu da lista Para depois: a própria tela troca de volta, mas não a uma cor escolhida nas Configurações, fora das oito do WinForge.
-
-**Atualizado na R59 (22/11/2026):** o item Site do WinForge em Sobre o WinForge, a conta dos itens e a das páginas, que ainda não contava a Personalização.
-
-**Atualizado na R60 (22/11/2026):** a Cor de destaque passa a abrir as Cores do Windows (a troca pelo WinForge saiu), e Gerenciar inicialização tira o que sobrou de programas desinstalados.
+O mapa do que o WinForge 4.0 faz, atualizado em 22/11/2026. Para cada função, ele diz o que ela faz, onde aparece e com quem conversa. No fim estão as integrações feitas na 4.0 e o que ficou para depois.
 
 ## Visão geral
 
@@ -25,7 +9,7 @@ O mapa do que o WinForge faz hoje, feito pela visão de produto em 18/11/2026, s
 - **Duas formas de usar, com as mesmas páginas:** a janela e o menu de texto.
 - **Linha de comando:** `-Action Menu`, `Report`, `Shortcut`, `ScheduledMaintenance` e `Check` (com `-Json`), mais `-Language pt|en|es`.
 - **Três idiomas:** português, inglês e espanhol, seguindo o Windows (5.794 textos traduzidos).
-- **A janela (revisões R9 e R37):** a barra lateral em quatro grupos (Cuidar, Consertar, Proteger e Configurar), as páginas em listas com o caminho recomendado em destaque, a fonte e os tamanhos do Windows 11, títulos em negrito e o laranja da bigorna do ícone nos botões e destaques. Ela segue o contraste alto e o tamanho do texto do Windows. Cada linha mostra uma frase curta; a inteira fica na dica, no leitor de tela e na busca.
+- **A janela:** a barra lateral em quatro grupos (Cuidar, Consertar, Proteger e Configurar), as páginas em listas com o caminho recomendado em destaque, a fonte e os tamanhos do Windows 11, títulos em negrito e o laranja da bigorna do ícone nos botões e destaques. Ela segue o contraste alto e o tamanho do texto do Windows. Cada linha mostra uma frase curta; a inteira fica na dica, no leitor de tela e na busca.
 - **Programa do Windows:** instala pelo WinForge-Setup.cmd, atualiza com um clique e desinstala por Configurações > Aplicativos. Também abre direto da pasta extraída, sem instalar.
 
 ## Os sistemas que ligam tudo
@@ -262,28 +246,28 @@ Onde cada sinal aparece além da própria tela. ✓ = aparece; "novo" = integrad
 | Bateria | Saúde da bateria | ✓ cartão | — | — | ✓ | ✓ |
 | BitLocker | Chave de recuperação do BitLocker | — | — | — | ✓ auditoria | ✓ auditoria |
 | Manutenção agendada parada | Manutenção agendada | ✓ ponto de atenção | — | — | — | ✓ |
-| Ativação do Windows (R36) | Sobre este PC | — | — | — | ✓ | — |
-| Integridade da memória (R36) | Auditoria de segurança | — | — | — | — | — |
+| Ativação do Windows | Sobre este PC | — | — | — | ✓ | — |
+| Integridade da memória | Auditoria de segurança | — | — | — | — | — |
 
 **O que entra no Histórico de mudanças:**
 - os ajustes do Windows (com desfazer);
-- os programas marcados para ficar na versão atual e os que voltam a atualizar (com desfazer, da R36);
+- os programas marcados para ficar na versão atual e os que voltam a atualizar (com desfazer);
 - o DNS (com desfazer);
 - os itens que abrem com o Windows (com desfazer);
 - os recursos opcionais (com desfazer);
 - a limpeza do registro (com desfazer);
-- as teclas que trocam o idioma do teclado (com desfazer, da R53);
-- o que sobrou de programas desinstalados, tirado da inicialização (sem desfazer, da R60);
+- as teclas que trocam o idioma do teclado (com desfazer);
+- o que sobrou de programas desinstalados, tirado da inicialização (sem desfazer);
 - os atalhos quebrados, os arquivos duplicados e os restos de programas;
 - os aplicativos do Windows removidos e os programas instalados, atualizados e desinstalados;
 - as atualizações do Windows e a correção do Windows Update, e os drivers;
 - o monitor na bandeja e a chave do BitLocker criada;
-- o Instalador de Aplicativo registrado de novo, a fila de impressão esvaziada ou o Spooler reiniciado (ou ligado, da R44) e o relógio acertado (da R36);
+- o Instalador de Aplicativo registrado de novo, a fila de impressão esvaziada ou o Spooler reiniciado (ou ligado) e o relógio acertado;
 - e, a partir desta revisão, também as teclas que trocam o idioma do teclado, o reparo de rede, a manutenção agendada, o CHKDSK que corrigiu ou agendou o reparo e o que voltou de um backup.
 
-## Lacunas de integração
+## Integrações
 
-### Feitas nesta revisão (R6)
+### Feitas na 4.0
 
 | # | Lacuna | O que mudou |
 |---|---|---|
@@ -297,7 +281,7 @@ Onde cada sinal aparece além da própria tela. ✓ = aparece; "novo" = integrad
 | 8 | O Sobre não dizia se o WinForge está instalado | Linha "Instalação": instalado (desinstala em Configurações > Aplicativos) ou sem instalar (instala pelo WinForge-Setup.cmd) |
 | 9 | Na busca, "bsod" e "reinicia sozinho" iam primeiro para os Eventos críticos, "probar ram" (espanhol) não achava o Teste de memória e "desinstalar winforge" não achava o Sobre | Palavras ajustadas nos três idiomas |
 
-As integrações da revisão de QA (R4) também valem: a auditoria lembra a chave do BitLocker, o relatório tem Telas azuis e memória, o Verificar o PC mostra a saúde do disco e o SHA256SUMS.txt é arquivo do WinForge.
+Também valem estas integrações: a auditoria lembra a chave do BitLocker, o relatório tem Telas azuis e memória, o Verificar o PC mostra a saúde do disco e o SHA256SUMS.txt é arquivo do WinForge.
 
 ### Para depois (e por quê)
 

@@ -11,8 +11,9 @@
 *.po    text eol=crlf
 *.pot   text eol=crlf
 
-# O ícone é binário: nenhuma conversão de quebra de linha.
+# Imagens são binárias: nenhuma conversão de quebra de linha.
 *.ico   binary
+*.png   binary
 
 LICENSE text eol=lf
 .gitattributes text eol=lf
