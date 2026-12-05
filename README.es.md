@@ -16,7 +16,7 @@ Cuida tu PC con Windows en un solo lugar: WinForge limpia, repara, actualiza y a
 [Sitio web](https://usewinforge.com.br/es/) · [**Descargar WinForge**](https://github.com/guilhermehenn/winforge/releases/latest/download/WinForge.zip) · [Todas las versiones](https://github.com/guilhermehenn/winforge/releases) · [Qué cambió (en portugués)](CHANGELOG.md)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/guilhermehenn/winforge/main/docs/images/inicio.png" width="820" alt="La pantalla Inicio de WinForge, con la nota de salud del PC y los botones Revisar el PC y Optimizar">
+  <img src="https://raw.githubusercontent.com/guilhermehenn/winforge/main/docs/images/inicio-es.png" width="820" alt="La pantalla Inicio de WinForge, con la nota de salud del PC y los botones Revisar el PC y Optimizar">
 </p>
 
 ## Por qué WinForge
@@ -122,7 +122,7 @@ Reparar Windows, instalar actualizaciones y cambiar ajustes del sistema los nece
 
 ## Ayuda
 
-¿Encontraste un problema o tienes una sugerencia? [Abre un issue](https://github.com/guilhermehenn/winforge/issues/new). Para ayudar a investigar un problema, incluye:
+¿Tienes una duda? Pregunta en [Discussions](https://github.com/guilhermehenn/winforge/discussions/categories/q-a). ¿Encontraste un problema o tienes una sugerencia? [Abre un issue](https://github.com/guilhermehenn/winforge/issues/new/choose). Para ayudar a investigar un problema, incluye:
 
 - La versión de WinForge y la versión y compilación de Windows.
 - La interfaz utilizada: ventana o terminal.

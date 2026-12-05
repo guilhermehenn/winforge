@@ -16,7 +16,7 @@ Take care of your Windows PC in one place: WinForge cleans, repairs, updates and
 [Website](https://usewinforge.com.br/en/) · [**Download WinForge**](https://github.com/guilhermehenn/winforge/releases/latest/download/WinForge.zip) · [All versions](https://github.com/guilhermehenn/winforge/releases) · [What changed (in Portuguese)](CHANGELOG.md)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/guilhermehenn/winforge/main/docs/images/inicio.png" width="820" alt="WinForge's Home screen, with the PC health score and the Check PC and Optimize buttons">
+  <img src="https://raw.githubusercontent.com/guilhermehenn/winforge/main/docs/images/inicio-en.png" width="820" alt="WinForge's Home screen, with the PC health score and the Check PC and Optimize buttons">
 </p>
 
 ## Why WinForge
@@ -122,7 +122,7 @@ Repairing Windows, installing updates and changing system settings require them.
 
 ## Help
 
-Found a problem or have a suggestion? [Open an issue](https://github.com/guilhermehenn/winforge/issues/new). To help investigate a problem, include:
+Have a question? Ask in [Discussions](https://github.com/guilhermehenn/winforge/discussions/categories/q-a). Found a problem or have a suggestion? [Open an issue](https://github.com/guilhermehenn/winforge/issues/new/choose). To help investigate a problem, include:
 
 - The WinForge version and the Windows version and build.
 - The interface used: window or terminal.

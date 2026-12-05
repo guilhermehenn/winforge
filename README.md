@@ -122,7 +122,7 @@ Reparar o Windows, instalar atualizações e mudar ajustes do sistema exigem ess
 
 ## Ajuda
 
-Achou um problema ou tem uma sugestão? [Abra uma issue](https://github.com/guilhermehenn/winforge/issues/new). Para ajudar na análise de um problema, informe:
+Tem uma dúvida? Pergunte nas [Discussions](https://github.com/guilhermehenn/winforge/discussions/categories/q-a). Achou um problema ou tem uma sugestão? [Abra uma issue](https://github.com/guilhermehenn/winforge/issues/new/choose). Para ajudar na análise de um problema, informe:
 
 - A versão do WinForge e a versão e build do Windows.
 - A interface usada: janela ou terminal.
