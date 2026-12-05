@@ -1006,7 +1006,7 @@ O GitHub mostra o `README.md` da raiz na página do repositório, e o da pasta `
 - **O "About" do repositório** (a engrenagem ao lado de About), à mão, porque não fica em nenhum arquivo:
   - **a descrição:** "Free, open-source Windows 10/11 maintenance tool in PowerShell: cleanup, repair, updates, security checks and app management via winget, with alerts before problems. Portuguese, English and Spanish.";
   - **o site** (Website): `https://usewinforge.com.br`;
-  - **os tópicos** (só letras minúsculas, números e hífens, até 50 caracteres cada e no máximo 20): `windows`, `windows-10`, `windows-11`, `powershell`, `wpf`, `winget`, `windows-update`, `windows-maintenance`, `pc-maintenance`, `system-maintenance`, `system-repair`, `cleanup`, `diagnostics`, `windows-tweaks`, `privacy`;
+  - **os tópicos** (só letras minúsculas, números e hífens, até 50 caracteres cada e no máximo 20): `windows`, `windows-10`, `windows-11`, `powershell`, `wpf`, `winget`, `windows-update`, `windows-maintenance-utility`, `pc-maintenance`, `system-maintenance`, `system-repair`, `cleanup`, `diagnostics`, `windows-tweaks`, `privacy`, `pc-cleaner`, `debloat`, `system-tools`, `windows-optimizer-pc`, `windows-utility-kit`;
   - **Releases** marcado, para a página mostrar a versão mais recente.
 - **A imagem de prévia** (Settings > Social preview), à mão também: a `github-social-preview-1280x640.png` do Brand Kit (`05-redes-sociais`). É a imagem que aparece quando alguém compartilha o link do repositório.
 - **A captura do Início** (`docs/images/inicio.png`) entra nos três READMEs pelo endereço `raw.githubusercontent.com`, com o texto alternativo no idioma de cada um. Refaça a captura quando o Início mudar de aparência.
@@ -1014,7 +1014,7 @@ O GitHub mostra o `README.md` da raiz na página do repositório, e o da pasta `
 
 ## 23. Riscos e limitações conhecidas
 
-- **A 4.0 foi conferida num PC com Windows** em novembro de 2026; as mudanças da 4.5 ainda não. Antes de divulgar uma versão, repita a conferência num Windows 10 e num Windows 11: instalar, abrir pelo `WinForge.cmd`, Verificar o PC, Otimizar, atualizar com um clique a partir da versão anterior e desinstalar.
+- **A 4.5 foi conferida** em dezembro de 2026: o repositório e o zip num PC com Windows 11, e a atualização com um clique numa máquina virtual (da 4.0 para a 4.5, sem e com Administrador, e a recusa de um arquivo com o SHA-256 errado). Antes de divulgar uma versão, repita a conferência num Windows 10 e num Windows 11: instalar, abrir pelo `WinForge.cmd`, Verificar o PC, Otimizar, atualizar com um clique a partir da versão anterior e desinstalar.
 - **Não há testes automatizados no repositório.** Uma mudança no código pede a conferência de quem a fez e, antes de publicar, a conferência num PC com Windows.
 - **Os scripts não são assinados.** O Windows pode avisar ao abrir. O `tools/Sign-WinForge.ps1` está pronto para quando houver um certificado.
 - **A atualização com um clique depende do contrato do Setup** ([seção 13.3](#133-atualizar-com-um-clique)) e do nome `WinForge.zip`. Mudar qualquer um dos dois quebra a atualização das versões já instaladas.
