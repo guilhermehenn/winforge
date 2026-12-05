@@ -1,4 +1,7 @@
-﻿# Otimizar: a manutenção completa do PC, num fluxo guiado em que as perguntas vêm antes da parte demorada.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Otimizar: a manutenção completa do PC, num fluxo guiado em que as perguntas vêm antes da parte demorada.
 #
 #   1. Preparação          os avisos que importam e a sugestão forte de fechar os programas (com a lista dos abertos)
 #   2. Plano               sempre o inteiro, na ordem da lista abaixo, sem perguntar o que fazer
@@ -1787,15 +1790,12 @@ function Get-WinForgeMaintenanceTrends {
     # dois, sem dizer nada a mais.
 
     # O que as etapas disseram ter liberado (a limpeza, os componentes, os restos de programas): o mesmo número do Início,
-    # em "Histórico neste PC". As manutenções gravadas antes da 4.0 não têm essa medida.
-    $measured = @($entries | Where-Object { $null -ne $_.PSObject.Properties["Freed"] -and $null -ne $_.Freed })
+    # em "Histórico neste PC", pela mesma soma. As manutenções gravadas antes da 4.0 não têm essa medida.
+    $freed = Get-WinForgeMaintenanceFreed -History $entries
 
-    if ($measured.Count -gt 0) {
-        $total = [int64]0
-        foreach ($entry in $measured) { if ([int64]$entry.Freed -gt 0) { $total += [int64]$entry.Freed } }
-
-        $text = Format-WinForgeBytes -Bytes $total
-        if ($measured.Count -lt $entries.Count) { $text += (Get-WinForgeText ' (em {0} com medição)' "$(Format-WinForgeCount -Count $measured.Count -One (Get-WinForgeText 'manutenção') -Many (Get-WinForgeText 'manutenções'))") }
+    if ($freed.Measured -gt 0) {
+        $text = Format-WinForgeBytes -Bytes $freed.Total
+        if ($freed.Measured -lt $entries.Count) { $text += (Get-WinForgeText ' (em {0} com medição)' "$(Format-WinForgeCount -Count $freed.Measured -One (Get-WinForgeText 'manutenção') -Many (Get-WinForgeText 'manutenções'))") }
 
         $rows += [PSCustomObject]@{ Label = (Get-WinForgeText 'Liberado nas manutenções'); Text = $text; Level = "Info" }
     }

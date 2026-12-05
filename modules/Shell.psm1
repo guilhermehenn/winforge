@@ -1,4 +1,7 @@
-﻿# Integração com o shell do Windows: atalhos (.lnk), pastas especiais e a identidade do WinForge na barra de tarefas
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Integração com o shell do Windows: atalhos (.lnk), pastas especiais e a identidade do WinForge na barra de tarefas
 # (AppUserModelID). É a única parte do projeto que usa COM e a API do shell; Launcher.psm1 decide o que criar e onde.
 # Tudo aqui é opcional: se o Windows recusar, o WinForge continua funcionando (só perde o acabamento).
 

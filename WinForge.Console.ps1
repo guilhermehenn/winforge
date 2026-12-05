@@ -1,4 +1,8 @@
-﻿#requires -Version 5.1
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+#requires -Version 5.1
+
 <#
 .SYNOPSIS
     WinForge no terminal: menus de texto para manutenção, diagnóstico e ajustes do Windows.
@@ -47,6 +51,11 @@ param (
 
 $ErrorActionPreference = "Continue"
 
+# Na verificação rápida, o que impede de avaliar (um parâmetro errado, um arquivo ou módulo que falta, um erro
+# inesperado) sai com o 3, "não foi possível avaliar": o 1 é "pontos de atenção", e uma tarefa ou script o leria como
+# resultado da verificação. Nas outras ações, o 1 de sempre.
+$failureCode = $(if ([string]$Action -ieq "Check") { 3 } else { 1 })
+
 function Get-WinForgeStartupText {
     # As mensagens de antes dos módulos (ou de quando eles não carregaram). Com o Core carregado, valem Get-WinForgeText e
     # o idioma do WinForge; sem ele, estas poucas mensagens trazem a tradução aqui mesmo, pelo idioma do Windows.
@@ -88,7 +97,7 @@ function Get-WinForgeStartupText {
 if (-not [string]::IsNullOrWhiteSpace($Language)) {
     if ($Language.Trim().ToLowerInvariant() -notin @("pt", "en", "es")) {
         Write-Host (Get-WinForgeStartupText 'Idioma desconhecido: ''{0}''. Use -Language pt, en ou es.' "$Language") -ForegroundColor Red
-        exit 1
+        exit $failureCode
     }
 
     $Language = $Language.Trim().ToLowerInvariant()
@@ -119,7 +128,7 @@ $manifestPath = Join-Path $moduleRoot "Modules.psd1"
 if (-not (Test-Path -LiteralPath $manifestPath)) {
     Write-Host (Get-WinForgeStartupText 'Arquivo de módulos não encontrado: {0}' "$manifestPath") -ForegroundColor Red
     Write-Host (Get-WinForgeStartupText 'Extraia o WinForge por completo antes de executar.') -ForegroundColor Yellow
-    exit 1
+    exit $failureCode
 }
 
 try {
@@ -143,7 +152,7 @@ try {
 }
 catch {
     Write-Host (Get-WinForgeStartupText 'Não foi possível carregar o WinForge: {0}' "$($_.Exception.Message)") -ForegroundColor Red
-    exit 1
+    exit $failureCode
 }
 
 Initialize-WinForgeEnvironment
@@ -257,7 +266,7 @@ try {
     }
 }
 catch {
-    $exitCode = 1
+    $exitCode = $failureCode
     Write-Host ""
     $failure = $_.Exception.Message
     try { $failure = ConvertTo-WinForgeReadableError -Text $failure } catch { }

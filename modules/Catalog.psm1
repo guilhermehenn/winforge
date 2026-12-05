@@ -1,4 +1,7 @@
-﻿# Dados que mudam mais rápido que o WinForge: a lista de programas essenciais e as datas de fim de suporte do Windows.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Dados que mudam mais rápido que o WinForge: a lista de programas essenciais e as datas de fim de suporte do Windows.
 #
 # O WinForge traz uma cópia embutida desses dados e, quando pode, baixa a versão publicada no repositório do projeto
 # (catalog/catalog.json). A cópia online só vale se passar na conferência (formato, versão, IDs e datas bem formados) e

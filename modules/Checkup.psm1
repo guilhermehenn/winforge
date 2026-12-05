@@ -1,4 +1,7 @@
-﻿# Verificar o PC: olha tudo de uma vez e corrige com um clique o que é seguro corrigir.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Verificar o PC: olha tudo de uma vez e corrige com um clique o que é seguro corrigir.
 #
 # A verificação só lê (espaço e saúde dos discos, lixo acumulado, registro, atalhos, memória, inicialização, programas
 # desatualizados, suporte e atualizações do Windows, proteção, reinício pendente e telas azuis). A consulta do winget, a
@@ -268,7 +271,7 @@ function Get-WinForgeCheckupStartup {
 function Get-WinForgeCheckupPrograms {
     <#
     Os programas desatualizados. -Read: a consulta já começada (Start-WinForgeWingetUpgradeRead, a mesma do Otimizar);
-    sem ela, a consulta começa agora. A espera vai até o prazo dela (Receive-WinForgeWingetUpgradeRead, contado do começo
+    sem ela, a consulta começa agora. A espera vai até o prazo dela (Receive-WinForgeWingetRead, contado do começo
     da consulta) e continua interrompível pelo Parar; sem resposta, a consulta é largada e a etapa fica como não lida.
     Sem o winget, o ponto leva ao reparo, como a tela Programas: quase tudo lá depende dele, e a pessoa nem saberia dos
     programas desatualizados.
@@ -284,18 +287,18 @@ function Get-WinForgeCheckupPrograms {
 
     if ($null -eq $Read) { $Read = Start-WinForgeWingetUpgradeRead }
 
-    $received = Receive-WinForgeWingetUpgradeRead -Task $Read
+    $received = Receive-WinForgeWingetRead -Task $Read
 
     if ($received.TimedOut) {
         return (New-WinForgeCheckupFinding -Id "programs" -Label $label -Value (Get-WinForgeText 'o Instalador de Aplicativo não respondeu em {0} segundos' "$($received.TimeoutSeconds)") -Level Info -Target "updates.winget" -Unread $true)
     }
 
-    if ($null -eq $received.Upgrade) {
+    if ($null -eq $received.Run) {
         Write-Verbose "Programas desatualizados: $($received.Error)"
         return (New-WinForgeCheckupFinding -Id "programs" -Label $label -Value (Get-WinForgeText 'não foi possível ler') -Level Info -Target "updates.winget" -Unread $true)
     }
 
-    return (ConvertTo-WinForgeCheckupProgramsFinding -Upgrade $received.Upgrade)
+    return (ConvertTo-WinForgeCheckupProgramsFinding -Upgrade $received.Run)
 }
 
 

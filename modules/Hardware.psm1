@@ -1,4 +1,7 @@
-﻿# Hardware: identificação de memória e GPU.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Hardware: identificação de memória e GPU.
 
 
 function Convert-WinForgeMemoryType {
@@ -189,37 +192,51 @@ function Get-WinForgeGpuMemoryBytes {
 }
 
 
-function Get-WinForgeExpoXmpStatus {
+function Get-WinForgeExpoXmpState {
+    <#
+    O perfil XMP/EXPO, deduzido da velocidade: o Windows não expõe o perfil escolhido na BIOS. Compara a velocidade
+    anunciada pelo módulo (Speed) com a velocidade em uso (ConfiguredClockSpeed), as duas em MT/s, a taxa de transferência
+    que o nome do módulo usa (DDR4-3200 = 3200 MT/s) e que o Gerenciador de Tarefas do Windows 11 mostra. State: On (acima
+    do que o módulo anuncia, Above = "module", ou da velocidade padrão da geração, Above = "jedec"), Below (abaixo do que o
+    módulo anuncia, num desktop), Laptop (abaixo, num notebook: o limite do fabricante), Lpddr (memória soldada), Standard
+    ou Unknown; Configured e Rated em MT/s. O Teste de memória e Sobre este PC decidem por State; a tela mostra
+    Get-WinForgeExpoXmpStatus.
+    #>
     param (
         [array]$MemoryModules
     )
 
-    # O Windows não expõe o perfil XMP/EXPO. O resultado é um indicativo baseado em velocidade
-    # anunciada pelo módulo (Speed) versus velocidade em uso (ConfiguredClockSpeed). As duas vêm em MT/s, a taxa de
-    # transferência que o nome do módulo usa (DDR4-3200 = 3200 MT/s) e que o Gerenciador de Tarefas do Windows 11 mostra.
+    $state = [ordered]@{ State = "Unknown"; Above = ""; Configured = 0; Rated = 0 }
+
     try {
         if ($null -eq $MemoryModules -or @($MemoryModules).Count -eq 0) {
-            return (Get-WinForgeText 'Desconhecido')
+            return [PSCustomObject]$state
         }
 
         $memoryTypeCode = ($MemoryModules | Select-Object -First 1).SMBIOSMemoryType
         $memoryType = Convert-WinForgeMemoryType -Type $memoryTypeCode
 
         if ($memoryType -like "LPDDR*") {
-            return (Get-WinForgeText 'Não se aplica (memória LPDDR soldada)')
+            $state.State = "Lpddr"
+            return [PSCustomObject]$state
         }
 
         $configured = ($MemoryModules | Measure-Object -Property ConfiguredClockSpeed -Maximum).Maximum
         $rated = ($MemoryModules | Measure-Object -Property Speed -Maximum).Maximum
 
         if ($null -eq $configured -or $configured -le 0) {
-            return (Get-WinForgeText 'Desconhecido')
+            return [PSCustomObject]$state
         }
+
+        $state.Configured = [int]$configured
+        $state.Rated = $(if ($null -ne $rated -and $rated -gt 0) { [int]$rated } else { 0 })
 
         # Mais rápido do que o próprio módulo anuncia só acontece com um perfil (ou overclock manual) ligado na BIOS. É a
         # comparação mais segura, então vem primeiro: vale para qualquer tipo de memória.
-        if ($null -ne $rated -and $rated -gt 0 -and $configured -gt $rated) {
-            return (Get-WinForgeText 'Indicativo: ativado ({0} MT/s, acima dos {1} MT/s do módulo)' "$configured" "$rated")
+        if ($state.Rated -gt 0 -and $configured -gt $rated) {
+            $state.State = "On"
+            $state.Above = "module"
+            return [PSCustomObject]$state
         }
 
         # A maior velocidade padrão de cada geração (JEDEC): DDR5 vai até 8800 MT/s desde a revisão JESD79-5C (2024), DDR4
@@ -232,27 +249,49 @@ function Get-WinForgeExpoXmpStatus {
         }
 
         if ($jedecMax -gt 0 -and $configured -gt $jedecMax) {
-            return (Get-WinForgeText 'Indicativo: ativado ({0} MT/s, acima da velocidade padrão)' "$configured")
+            $state.State = "On"
+            $state.Above = "jedec"
+            return [PSCustomObject]$state
         }
 
         # Abaixo do que o módulo anuncia: num notebook é o limite do fabricante (não há opção a ligar); num desktop pode ser
         # o perfil desligado, mas também o limite do processador ou da placa, ou módulos diferentes misturados.
-        if ($null -ne $rated -and $rated -gt $configured) {
-            if (Test-WinForgeLaptop) {
-                return (Get-WinForgeText 'Não se aplica (notebook: em uso {0} MT/s, o que o fabricante definiu)' "$configured")
-            }
-
-            return (Get-WinForgeText 'Abaixo do que o módulo anuncia ({0} MT/s; em uso {1} MT/s): perfil XMP/EXPO desligado, ou limite do processador ou da placa' "$rated" "$configured")
+        if ($state.Rated -gt $configured) {
+            $state.State = $(if (Test-WinForgeLaptop) { "Laptop" } else { "Below" })
+            return [PSCustomObject]$state
         }
 
-        if ($jedecMax -eq 0) {
-            return (Get-WinForgeText 'Desconhecido')
-        }
-
-        return (Get-WinForgeText 'Velocidade padrão ({0} MT/s)' "$configured")
+        if ($jedecMax -gt 0) { $state.State = "Standard" }
     }
     catch {
-        return (Get-WinForgeText 'Desconhecido')
+        $state.State = "Unknown"
+    }
+
+    return [PSCustomObject]$state
+}
+
+
+function Get-WinForgeExpoXmpStatus {
+    # O perfil XMP/EXPO como Sobre este PC o mostra (Get-WinForgeExpoXmpState): um indicativo, e não uma leitura da BIOS.
+    # -State: o estado já lido, para não ler duas vezes.
+    param (
+        [array]$MemoryModules,
+
+        $State = $null
+    )
+
+    $xmp = $(if ($null -ne $State) { $State } else { Get-WinForgeExpoXmpState -MemoryModules $MemoryModules })
+
+    switch ($xmp.State) {
+        "On" {
+            if ($xmp.Above -eq "module") { return (Get-WinForgeText 'Indicativo: ativado ({0} MT/s, acima dos {1} MT/s do módulo)' "$($xmp.Configured)" "$($xmp.Rated)") }
+            return (Get-WinForgeText 'Indicativo: ativado ({0} MT/s, acima da velocidade padrão)' "$($xmp.Configured)")
+        }
+        "Lpddr" { return (Get-WinForgeText 'Não se aplica (memória LPDDR soldada)') }
+        "Laptop" { return (Get-WinForgeText 'Não se aplica (notebook: em uso {0} MT/s, o que o fabricante definiu)' "$($xmp.Configured)") }
+        "Below" { return (Get-WinForgeText 'Abaixo do que o módulo anuncia ({0} MT/s; em uso {1} MT/s): perfil XMP/EXPO desligado, ou limite do processador ou da placa' "$($xmp.Rated)" "$($xmp.Configured)") }
+        "Standard" { return (Get-WinForgeText 'Velocidade padrão ({0} MT/s)' "$($xmp.Configured)") }
+        default { return (Get-WinForgeText 'Desconhecido') }
     }
 }
 

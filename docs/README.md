@@ -4,10 +4,13 @@ Os documentos técnicos do WinForge, em português. Para usar o WinForge, o [REA
 
 | Quero | Leia |
 |---|---|
-| Entender como o WinForge é feito, mantê-lo ou estendê-lo | [Documentação técnica](documentacao-tecnica-4.0.md), a começar por "Comece por aqui" |
-| Saber o que cada página e cada item faz | [Mapa de funcionalidades](funcionalidades-4.0.md) |
+| Entender como o WinForge é feito, mantê-lo ou estendê-lo | [Documentação técnica](documentacao-tecnica.md), a começar por "Comece por aqui" |
+| Saber o que cada página e cada item faz | [Mapa de funcionalidades](funcionalidades.md) |
 | Saber o que mudou para quem usa | [CHANGELOG](../CHANGELOG.md) |
+| Ver o detalhe de cada build | [Histórico de builds](historico-de-builds.md) |
+| Contribuir com o código | [Como contribuir](../.github/CONTRIBUTING.md) |
 | Relatar uma falha de segurança | [Política de segurança](../.github/SECURITY.md) |
+| Usar a marca: o logo, as cores e as fontes | [A marca](../brand/README.md) |
 
 ## Como estes documentos são escritos
 

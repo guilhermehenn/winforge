@@ -1,8 +1,13 @@
-﻿# Atalhos para janelas do Windows (Configurações, Painel de Controle, consoles MMC), pastas e o site do WinForge.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Atalhos para janelas do Windows (Configurações, Painel de Controle, consoles MMC), pastas e o site do WinForge.
 # Uma única tabela serve às telas, ao console e às etapas com você do Otimizar.
 
 $script:WinForgeShortcuts = [ordered]@{
     WindowsUpdate       = @{ Title = "Windows Update";                   File = "ms-settings:windowsupdate" }
+    # A página Ativação, onde se ativa o Windows (o botão da faixa de Sobre este PC com o Windows não ativado)
+    Activation          = @{ Title = (Get-WinForgeText 'Ativação do Windows');              File = "ms-settings:activation" }
     # A página Rede e Internet, onde se liga o Wi-Fi e se confere o cabo e o modo avião
     NetworkSettings     = @{ Title = (Get-WinForgeText 'Rede e Internet');                  File = "ms-settings:network-status" }
     OptionalUpdates     = @{ Title = (Get-WinForgeText 'Atualizações opcionais');           File = "ms-settings:windowsupdate-optionalupdates" }
@@ -81,6 +86,33 @@ function Test-WinForgeUserCancelled {
 }
 
 
+function Test-WinForgeShortcutAppUri {
+    # Um endereço que o Windows entrega a um aplicativo (ms-settings:, windowsdefender:, ms-windows-store:), e não um
+    # programa ou um caminho: duas letras ou mais antes dos dois-pontos ("C:\..." é um caminho).
+    param ([AllowEmptyString()][string]$File)
+
+    return ($File -match '^[A-Za-z][A-Za-z0-9+.-]+:')
+}
+
+
+function Test-WinForgeShortcutOtherAccount {
+    # O WinForge elevado com a conta de outro Administrador (o técnico que digita a senha dele na conta da pessoa).
+    try { return [bool](Get-WinForgeJsonValue -Object (Get-WinForgeSessionInfo) -Name "UserMismatch" -Default $false) } catch { return $false }
+}
+
+
+function Start-WinForgeShellOpen {
+    <#
+    Abre uma pasta ou um endereço pelo explorer.exe, que entrega a abertura ao Explorador da sessão, o de quem usa o PC: um
+    explorer.exe novo procura o que já roda na área de trabalho, passa o pedido a ele e fecha. Aberto direto daqui, o
+    programa herdaria o Administrador da janela e, com o WinForge elevado pela conta de outro Administrador, abriria nela.
+    #>
+    param ([Parameter(Mandatory)][string]$Target)
+
+    Start-Process -FilePath "explorer.exe" -ArgumentList "`"$Target`""
+}
+
+
 function Open-WinForgeShortcut {
     <#
     Abre uma janela do Windows, uma pasta ou o site. Devolve $true se o Windows aceitou abrir; falhas (por exemplo, um
@@ -109,18 +141,24 @@ function Open-WinForgeShortcut {
                     throw (Get-WinForgeText '{0} não encontrada: {1}' "$($shortcut.Title)" "$path")
                 }
 
-                Start-Process -FilePath "explorer.exe" -ArgumentList "`"$path`""
+                Start-WinForgeShellOpen -Target $path
             }
             "LogFolder" {
-                Start-Process -FilePath "explorer.exe" -ArgumentList "`"$(Get-WinForgeDataPath)`""
+                Start-WinForgeShellOpen -Target (Get-WinForgeDataPath)
             }
             "Website" {
-                # Pelo explorer.exe, que entrega a abertura ao Explorador da sessão: o navegador abre sem o Administrador da
-                # janela; aberto direto daqui, ele herdaria a elevação.
-                Start-Process -FilePath "explorer.exe" -ArgumentList "`"$(Get-WinForgeWebsiteUrl)`""
+                # O navegador abre sem o Administrador da janela.
+                Start-WinForgeShellOpen -Target (Get-WinForgeWebsiteUrl)
             }
             default {
-                if ($shortcut.ContainsKey("Arguments")) {
+                if ((Test-WinForgeShortcutAppUri -File ([string]$shortcut.File)) -and (Test-WinForgeShortcutOtherAccount)) {
+                    # Elevado com a conta de outro Administrador, as Configurações (e a Segurança do Windows e a Microsoft
+                    # Store) abririam na conta dele: as cores, a tela de bloqueio e a barra de tarefas mostradas e mudadas
+                    # seriam as dele. Pelo Explorador da sessão, abrem na conta de quem usa o PC. Na própria conta, abrem
+                    # direto, como sempre: os aplicativos do Windows não rodam com Administrador.
+                    Start-WinForgeShellOpen -Target ([string]$shortcut.File)
+                }
+                elseif ($shortcut.ContainsKey("Arguments")) {
                     Start-Process -FilePath $shortcut.File -ArgumentList $shortcut.Arguments
                 }
                 else {

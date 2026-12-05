@@ -1,10 +1,13 @@
-﻿# Rede: a troca do servidor DNS (com como desfazer), o Wi-Fi (o relatório do Windows e a senha das redes salvas) e o
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Rede: a troca do servidor DNS (com como desfazer), o Wi-Fi (o relatório do Windows e a senha das redes salvas) e o
 # relógio (Acertar a data e a hora).
 #
-# A troca de DNS guarda, antes de mexer, o DNS original de cada adaptador em dns-backup.json. "Desfazer a troca de
-# DNS" devolve exatamente o que havia (automático ou os endereços fixos que a pessoa já usava), separado por família:
-# o IPv4 e o IPv6 de um adaptador podem ser um fixo e o outro automático. Se depois da troca o PC deixar de resolver
-# nomes, a própria ação desfaz sozinha.
+# A troca de DNS guarda, antes de mexer, o DNS original de cada adaptador no registro do computador (a chave do
+# WinForge, que só os Administradores alteram). "Desfazer a troca de DNS" devolve exatamente o que havia (automático ou
+# os endereços fixos que a pessoa já usava), separado por família: o IPv4 e o IPv6 de um adaptador podem ser um fixo e o
+# outro automático. Se depois da troca o PC deixar de resolver nomes, a própria ação desfaz sozinha.
 
 
 # ---------------------------------------------------------------------------
@@ -180,8 +183,87 @@ function Format-WinForgeDnsModeLatency {
 }
 
 
-function Get-WinForgeDnsBackupPath {
+# Onde o backup do DNS de antes fica: no registro do computador, na chave do WinForge (a mesma do limite dos pontos de
+# restauração, em Tweaks.psm1), que só os Administradores alteram. Desfazer a troca, como Administrador, põe o que está
+# no backup como o DNS do PC inteiro; na pasta de dados (%LOCALAPPDATA%), onde ficava, qualquer programa da conta o
+# trocava pelos servidores que quisesse, sem pedir Administrador.
+$script:WinForgeDnsBackupKey = "HKLM:\SOFTWARE\WinForge"
+$script:WinForgeDnsBackupValue = "DnsBackup"
+
+
+function Get-WinForgeDnsBackupLocation {
+    # Onde o backup fica, para as mensagens.
+    return "HKLM\SOFTWARE\WinForge ($script:WinForgeDnsBackupValue)"
+}
+
+
+function Read-WinForgeDnsBackupText {
+    # O texto do backup no registro: Status (Missing, Ok ou Unreadable: existe, mas não deu para ler agora) e Text.
+    # Separado para os testes simularem o registro.
+    try {
+        if (-not (Test-Path -LiteralPath $script:WinForgeDnsBackupKey)) { return [PSCustomObject]@{ Status = "Missing"; Text = "" } }
+
+        $text = (Get-Item -LiteralPath $script:WinForgeDnsBackupKey -ErrorAction Stop).GetValue($script:WinForgeDnsBackupValue, $null)
+
+        if ($null -eq $text) { return [PSCustomObject]@{ Status = "Missing"; Text = "" } }
+
+        return [PSCustomObject]@{ Status = "Ok"; Text = [string]$text }
+    }
+    catch {
+        Write-Verbose "Backup do DNS: $($_.Exception.Message)"
+        return [PSCustomObject]@{ Status = "Unreadable"; Text = "" }
+    }
+}
+
+
+function Write-WinForgeDnsBackupText {
+    # Grava o texto do backup no registro (uma gravação só, inteira). Lança erro quando não consegue.
+    param ([Parameter(Mandatory)][string]$Text)
+
+    if (-not (Test-Path -LiteralPath $script:WinForgeDnsBackupKey)) { [void](New-Item -Path $script:WinForgeDnsBackupKey -Force -ErrorAction Stop) }
+
+    [void](New-ItemProperty -LiteralPath $script:WinForgeDnsBackupKey -Name $script:WinForgeDnsBackupValue -Value $Text -PropertyType String -Force -ErrorAction Stop)
+}
+
+
+function Remove-WinForgeDnsBackupText {
+    # Tira o backup do registro e, vazia, a chave do WinForge. Não falha.
+    try {
+        if (-not (Test-Path -LiteralPath $script:WinForgeDnsBackupKey)) { return }
+
+        Remove-ItemProperty -LiteralPath $script:WinForgeDnsBackupKey -Name $script:WinForgeDnsBackupValue -ErrorAction SilentlyContinue
+        $key = Get-Item -LiteralPath $script:WinForgeDnsBackupKey -ErrorAction Stop
+
+        if ($key.ValueCount -eq 0 -and $key.SubKeyCount -eq 0) { Remove-Item -LiteralPath $script:WinForgeDnsBackupKey -Force -ErrorAction Stop }
+    }
+    catch {
+        Write-Verbose "Backup do DNS: $($_.Exception.Message)"
+    }
+}
+
+
+function Get-WinForgeLegacyDnsBackupPath {
+    # O backup das versões anteriores, na pasta de dados. Nunca é lido (qualquer programa da conta podia tê-lo escrito):
+    # só é reconhecido, para o Desfazer dizer por que não o usa e o que fazer.
     return (Join-Path (Get-WinForgeDataPath) "dns-backup.json")
+}
+
+
+function Test-WinForgeLegacyDnsBackup {
+    $path = Get-WinForgeLegacyDnsBackupPath
+    return ((Test-Path -LiteralPath $path -PathType Leaf) -or (Test-Path -LiteralPath "$path.bak" -PathType Leaf))
+}
+
+
+function Remove-WinForgeLegacyDnsBackup {
+    # Apaga o backup das versões anteriores (com a cópia .bak). Devolve se havia um.
+    $had = Test-WinForgeLegacyDnsBackup
+    $path = Get-WinForgeLegacyDnsBackupPath
+
+    Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath "$path.bak" -Force -ErrorAction SilentlyContinue
+
+    return $had
 }
 
 
@@ -206,19 +288,27 @@ function Get-WinForgeDnsAdapters {
     Unknown = não deu para saber). Por família, o que foi configurado à mão (é o que se devolve ao desfazer): V4Mode e
     V4Servers, do NameServer de Tcpip, e V6Mode e V6Servers, do NameServer de Tcpip6. Os servidores que vêm do roteador
     (DHCP, ou anúncio do roteador no IPv6) não são fixos e não entram nessas listas. VPNs e adaptadores virtuais ficam de
-    fora.
+    fora. Sem conseguir ler os adaptadores, lista vazia; -Status devolve Read (se a lista foi lida) e Adapters, para quem
+    precisa separar "nenhum adaptador" de "não deu para ler" (o reparo).
     #>
+    param ([switch]$Status)
+
     try {
-        $adapters = @(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object { $_.Status -eq "Up" })
+        $adapters = @(Invoke-WinForgeNetQuery -Name "Get-NetAdapter" -Parameters @{ Physical = $true } | Where-Object { $_.Status -eq "Up" })
     }
     catch {
+        Write-Verbose "Adaptadores de rede: $($_.Exception.Message)"
+        if ($Status) { return [PSCustomObject]@{ Read = $false; Adapters = @() } }
         return @()
     }
 
-    return @(
+    $list = @(
         foreach ($adapter in $adapters) {
+            # Os servidores em uso são só para mostrar: sem eles (a consulta falhou), o modo continua vindo do registro.
+            try { $read = @(Invoke-WinForgeNetQuery -Name "Get-DnsClientServerAddress" -Parameters @{ InterfaceIndex = $adapter.InterfaceIndex }) } catch { $read = @() }
+
             $servers = @(
-                Get-DnsClientServerAddress -InterfaceIndex $adapter.InterfaceIndex -ErrorAction SilentlyContinue |
+                $read |
                     ForEach-Object { $_.ServerAddresses } |
                     Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and -not (Test-WinForgeDnsPlaceholder -Address $_) }
             )
@@ -249,6 +339,10 @@ function Get-WinForgeDnsAdapters {
             }
         }
     )
+
+    if ($Status) { return [PSCustomObject]@{ Read = $true; Adapters = $list } }
+
+    return $list
 }
 
 
@@ -354,35 +448,38 @@ function ConvertFrom-WinForgeDnsBackupEntry {
 
 function Read-WinForgeDnsBackup {
     <#
-    O backup do DNS original: lista de Guid, Alias, Mode, Servers e o modo e os servidores de cada família (V4Mode,
-    V4Servers, V6Mode, V6Servers). Vazio quando não existe, está estragado sem cópia anterior ou é de outro formato.
-    -Status devolve Status (o de Read-WinForgeStateFile: "Unreadable" = existe, mas não deu para ler agora) e Entries.
+    O backup do DNS original (no registro do computador): lista de Guid, Alias, Mode, Servers e o modo e os servidores de
+    cada família (V4Mode, V4Servers, V6Mode, V6Servers). Vazio quando não existe, está estragado ou é de outro formato.
+    -Status devolve Status (Missing, Ok ou Unreadable: existe, mas não deu para ler agora) e Entries. O backup das versões
+    anteriores, na pasta de dados, não conta (Test-WinForgeLegacyDnsBackup).
     #>
     param ([switch]$Status)
 
-    $read = [PSCustomObject]@{ Status = "Unreadable"; Document = $null }
-
-    try {
-        $read = Read-WinForgeStateFile -Path (Get-WinForgeDnsBackupPath)
-    }
-    catch {
-        # Fica como ilegível: quem grava desiste.
-    }
-
+    $read = Read-WinForgeDnsBackupText
+    $state = [string]$read.Status
     $entries = @()
-    $document = $read.Document
 
-    if ($null -ne $document -and [string](Get-WinForgeJsonValue -Object $document -Name "Format" -Default "") -eq "WinForge.DnsBackup") {
-        $entries = @(
-            foreach ($entry in @(Get-WinForgeJsonValue -Object $document -Name "Adapters" -Default @())) {
-                $converted = ConvertFrom-WinForgeDnsBackupEntry -Entry $entry
-                if ($null -ne $converted) { $converted }
-            }
-        )
+    if ($state -eq "Ok") {
+        $document = $null
+
+        try { $document = ConvertFrom-Json -InputObject ([string]$read.Text) -ErrorAction Stop } catch { $document = $null }
+
+        if ($null -ne $document -and [string](Get-WinForgeJsonValue -Object $document -Name "Format" -Default "") -eq "WinForge.DnsBackup") {
+            $entries = @(
+                foreach ($entry in @(Get-WinForgeJsonValue -Object $document -Name "Adapters" -Default @())) {
+                    $converted = ConvertFrom-WinForgeDnsBackupEntry -Entry $entry
+                    if ($null -ne $converted) { $converted }
+                }
+            )
+        }
+        else {
+            # Estragado ou de outro formato: como se não houvesse (a próxima troca grava um novo).
+            $state = "Missing"
+        }
     }
 
     if ($Status) {
-        return [PSCustomObject]@{ Status = [string]$read.Status; Entries = @($entries) }
+        return [PSCustomObject]@{ Status = $state; Entries = @($entries) }
     }
 
     return @($entries)
@@ -392,9 +489,9 @@ function Read-WinForgeDnsBackup {
 function Save-WinForgeDnsBackup {
     <#
     Guarda o DNS atual dos adaptadores que ainda não têm backup. O que já foi guardado nunca é sobrescrito: o backup é
-    sempre o DNS de ANTES da primeira troca, mesmo que a pessoa troque de provedor várias vezes. Gravação atômica, dentro
-    da trava dos arquivos de estado. Um backup que existe mas não pôde ser lido faz a função lançar erro sem gravar nada
-    (gravar por cima perderia o DNS original): quem chama não troca o DNS.
+    sempre o DNS de ANTES da primeira troca, mesmo que a pessoa troque de provedor várias vezes. Grava no registro do
+    computador, de uma vez, dentro da trava dos arquivos de estado. Um backup que existe mas não pôde ser lido faz a
+    função lançar erro sem gravar nada (gravar por cima perderia o DNS original): quem chama não troca o DNS.
     #>
     param (
         [Parameter(Mandatory)]
@@ -405,7 +502,7 @@ function Save-WinForgeDnsBackup {
             $current = Read-WinForgeDnsBackup -Status
 
             if ($current.Status -eq "Unreadable") {
-                throw (Get-WinForgeText 'o backup do DNS de antes existe, mas não pôde ser lido agora ({0}); para não perdê-lo, nada foi alterado. Tente de novo em instantes.' "$(Get-WinForgeDnsBackupPath)")
+                throw (Get-WinForgeText 'o backup do DNS de antes existe, mas não pôde ser lido agora ({0}); para não perdê-lo, nada foi alterado. Tente de novo em instantes.' "$(Get-WinForgeDnsBackupLocation)")
             }
 
             $existing = @($current.Entries)
@@ -444,18 +541,14 @@ function Save-WinForgeDnsBackup {
                     })
             }
 
-            Write-WinForgeStateJson -Path (Get-WinForgeDnsBackupPath) -InputObject $document -Depth 5
+            Write-WinForgeDnsBackupText -Text (ConvertTo-Json -InputObject $document -Depth 5 -Compress)
         })
 }
 
 
 function Remove-WinForgeDnsBackup {
-    # Apaga o backup depois de desfeito, com a cópia anterior que a gravação atômica guarda (.bak): sem ela, um backup
-    # estragado no futuro poderia voltar com o DNS de uma troca antiga.
-    $path = Get-WinForgeDnsBackupPath
-
-    Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath "$path.bak" -Force -ErrorAction SilentlyContinue
+    # Apaga o backup depois de desfeito (e, na desinstalação que apaga os dados, junto com eles).
+    Remove-WinForgeDnsBackupText
 }
 
 
@@ -588,6 +681,13 @@ function Set-WinForgeDnsProvider {
         }
 
         $adapters = @(Get-WinForgeDnsAdapters)
+
+        if ($adapters.Count -eq 0 -and (Test-WinForgeNetQueryStuck)) {
+            # A lista vazia, aqui, é a consulta ao Windows que não respondeu, e não um PC sem Wi-Fi nem cabo.
+            Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'O Windows não respondeu à consulta dos adaptadores de rede. Nada foi alterado; tente de novo em alguns minutos.')
+            Exit-WinForgeAction -Result (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'o Windows não respondeu à consulta dos adaptadores de rede') -Title $title)
+            return
+        }
 
         if ($adapters.Count -eq 0) {
             # Como no teste de conectividade: sem Wi-Fi nem cabo, não é um erro do WinForge, é ligar um deles.
@@ -726,6 +826,8 @@ function Set-WinForgeDnsProvider {
         $changeable = @($changeable | Where-Object { -not (Test-WinForgeDnsAlready -Adapter $_ -Servers $servers) })
 
         if ($changeable.Count -eq 0) {
+            # O DNS escolhido já está em uso: o backup de uma versão anterior (que não é usado) não tem mais o que dizer.
+            [void](Remove-WinForgeLegacyDnsBackup)
             $headline = $(if ($servers.Count -eq 0) { (Get-WinForgeText 'Este PC já usa o DNS automático') } else { (Get-WinForgeText 'Este PC já usa {0}' "$choiceName") })
             Write-WinForgeStatus -Type Info -Message (Get-WinForgeText '{0}: nada mudou.' "$headline")
             $kept = $(if ($notChanged.Count -eq 1) { (Get-WinForgeText '1 adaptador não foi alterado ({0})' "$($notChanged[0])") } else { (Get-WinForgeText '{0} adaptadores não foram alterados ({1})' "$($notChanged.Count)" "$($notChanged -join ', ')") })
@@ -740,6 +842,12 @@ function Set-WinForgeDnsProvider {
         }
 
         Save-WinForgeDnsBackup -Adapters $changeable
+
+        # O backup de uma versão anterior não é usado (Get-WinForgeLegacyDnsBackupPath): o de agora o substitui.
+        if (Remove-WinForgeLegacyDnsBackup) {
+            Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'O DNS de antes guardado por uma versão anterior do WinForge não é usado, por segurança: o Desfazer a troca de DNS volta ao DNS em uso até agora.')
+        }
+
         Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Para voltar ao DNS de antes, use Rede > Desfazer a troca de DNS.')
 
         foreach ($adapter in $changeable) {
@@ -831,16 +939,36 @@ function Undo-WinForgeDnsChange {
 
         if ($read.Status -eq "Unreadable") {
             # Dizer "não há o que desfazer" seria falso: o backup existe, só não pôde ser lido agora.
-            Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'O backup do DNS de antes existe, mas não pôde ser lido agora ({0}). Nada foi alterado; tente de novo em instantes.' "$(Get-WinForgeDnsBackupPath)")
+            Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'O backup do DNS de antes existe, mas não pôde ser lido agora ({0}). Nada foi alterado; tente de novo em instantes.' "$(Get-WinForgeDnsBackupLocation)")
             Exit-WinForgeAction -Result (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'o backup do DNS não pôde ser lido') -Title $title)
             return
         }
 
         $backup = @($read.Entries)
 
+        if ($backup.Count -eq 0 -and (Test-WinForgeLegacyDnsBackup)) {
+            # O backup de uma versão anterior ficava na pasta de dados, onde qualquer programa da conta escreve: os
+            # servidores dele virariam o DNS do PC inteiro. Não é usado; o Automático volta ao DNS do roteador, o caso
+            # mais comum.
+            Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'O DNS de antes foi guardado por uma versão anterior do WinForge, num arquivo que outros programas do PC podem alterar, e por segurança não é usado. Para voltar ao DNS do roteador, escolha Automático em Rede > Trocar o servidor DNS.')
+            Exit-WinForgeAction -Result (Set-WinForgeResultView -Result (New-WinForgeResult -Kind Warning -Detail (Get-WinForgeText 'backup de uma versão anterior, não usado') -Title $title) `
+                    -Headline (Get-WinForgeText 'O backup do DNS não é usado') -Note (Get-WinForgeText 'Ele é de uma versão anterior do WinForge. Para voltar ao DNS do roteador, escolha Automático.') `
+                    -Next "network.dns" -NextLabel (Get-WinForgeText 'Trocar o servidor DNS'))
+            return
+        }
+
         if ($backup.Count -eq 0) {
             Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'O WinForge não trocou o DNS neste PC: não há o que desfazer.')
             Exit-WinForgeAction -Result (New-WinForgeResult -Kind Skipped -Detail (Get-WinForgeText 'nenhuma troca para desfazer') -Title $title)
+            return
+        }
+
+        $current = @(Get-WinForgeDnsAdapters)
+
+        if ($current.Count -eq 0 -and (Test-WinForgeNetQueryStuck)) {
+            # Sem a lista dos adaptadores (a consulta ao Windows não respondeu), todos pareceriam desligados.
+            Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'O Windows não respondeu à consulta dos adaptadores de rede. Nada foi alterado; tente de novo em alguns minutos.')
+            Exit-WinForgeAction -Result (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'o Windows não respondeu à consulta dos adaptadores de rede') -Title $title)
             return
         }
 
@@ -852,7 +980,7 @@ function Undo-WinForgeDnsChange {
 
         Write-Host ""
 
-        $undo = Restore-WinForgeDnsFromBackup -Backup $backup -Adapters @(Get-WinForgeDnsAdapters)
+        $undo = Restore-WinForgeDnsFromBackup -Backup $backup -Adapters $current
 
         foreach ($name in $undo.Missing) {
             Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText '{0} não está ativo agora; o DNS dele não foi restaurado.' "$name")
@@ -923,10 +1051,9 @@ function Undo-WinForgeDnsChange {
 # ---------------------------------------------------------------------------
 
 function Get-WinForgeWifiReportSource {
-    # Onde o Windows grava o relatório mais recente do Wi-Fi.
-    $programData = if ([string]::IsNullOrWhiteSpace($env:ProgramData)) { "C:\ProgramData" } else { $env:ProgramData }
-
-    return (Join-Path $programData "Microsoft\Windows\WlanReport\wlan-report-latest.html")
+    # Onde o Windows grava o relatório mais recente do Wi-Fi, na pasta ProgramData do Windows (Get-WinForgeProgramDataFolder,
+    # sem a variável da conta): o WinForge, como Administrador, copia este arquivo para a pasta dos relatórios.
+    return (Join-Path (Get-WinForgeProgramDataFolder) "Microsoft\Windows\WlanReport\wlan-report-latest.html")
 }
 
 
@@ -1002,7 +1129,7 @@ function Show-WinForgeWifiReport {
 function Test-WinForgeWifiAdapter {
     # Se o PC tem um adaptador de Wi-Fi (ligado ou desligado): $true, $false, ou $null quando não dá para saber.
     try {
-        $adapters = @(Get-NetAdapter -Physical -ErrorAction Stop)
+        $adapters = @(Invoke-WinForgeNetQuery -Name "Get-NetAdapter" -Parameters @{ Physical = $true })
         return (@($adapters | Where-Object { [string](Get-WinForgeJsonValue -Object $_ -Name "PhysicalMediaType" -Default "") -match '802\.11' -or [string](Get-WinForgeJsonValue -Object $_ -Name "NdisPhysicalMedium" -Default "") -eq "9" }).Count -gt 0)
     }
     catch {
@@ -1015,14 +1142,13 @@ function Read-WinForgeWifiProfiles {
     <#
     As redes Wi-Fi salvas neste PC, com a senha: Name (o nome do perfil), Ssid, Key (a senha; vazia numa rede aberta ou
     de empresa, que não guarda senha) e Kind (Personal, Open, Enterprise ou Unreadable: uma rede com senha que o Windows
-    não entregou em texto). O Windows exporta os perfis em XML, que não
-    muda com o idioma; os arquivos, com as senhas em texto, ficam numa pasta temporária só o tempo de ler e saem na hora.
+    não entregou em texto). O Windows exporta os perfis em XML, que não muda com o idioma; os arquivos, com as senhas em
+    texto, ficam só o tempo de ler numa pasta que só os Administradores abrem (New-WinForgePrivateFolder) e saem na hora.
+    Na Temp da conta, onde ficavam, qualquer programa dela, mesmo sem Administrador, podia ler as senhas nesse instante.
     Pede Administrador (sem ele, o Windows não entrega as senhas). Lança erro quando o Windows não exporta.
     #>
-    $folder = Join-Path ([System.IO.Path]::GetTempPath()) ("WinForge-wifi-{0}" -f [guid]::NewGuid().ToString("N"))
+    $folder = New-WinForgePrivateFolder -Prefix "WinForge-wifi"
     $profiles = @()
-
-    [void](New-Item -ItemType Directory -Path $folder -Force -ErrorAction Stop)
 
     try {
         # Sem o argumento folder=, o netsh grava na pasta atual: assim um caminho com espaços não vira problema de aspas.
@@ -1135,7 +1261,12 @@ function Show-WinForgeWifiPassword {
                     $connected = ""
                 }
 
-                $ordered = @($profiles | Where-Object { $connected -and $_.Ssid -ceq $connected }) + @($profiles | Where-Object { -not ($connected -and $_.Ssid -ceq $connected) })
+                # Com a Localização desligada, o Windows 11 recente não diz ao netsh qual é a rede conectada; a API de
+                # conectividade do Windows diz (Get-WinForgeInternetConnection), sem pedir a Localização.
+                if (-not $connected) { $connected = [string](Get-WinForgeJsonValue -Object (Get-WinForgeInternetConnection) -Name "Ssid" -Default "") }
+
+                $isConnected = { param ($Network) [bool]($connected -and ([string]$Network.Ssid -ceq $connected -or [string]$Network.Name -ceq $connected)) }
+                $ordered = @($profiles | Where-Object { & $isConnected $_ }) + @($profiles | Where-Object { -not (& $isConnected $_) })
                 $options = @()
                 $position = 0
 
@@ -1145,16 +1276,19 @@ function Show-WinForgeWifiPassword {
                         "Open" { (Get-WinForgeText 'rede aberta, sem senha') }
                         "Enterprise" { (Get-WinForgeText 'rede de empresa: a senha é a da sua conta, e não fica guardada') }
                         "Unreadable" { (Get-WinForgeText 'o Windows não entregou a senha desta rede') }
-                        default { $(if ($connected -and $profile.Ssid -ceq $connected) { (Get-WinForgeText 'conectada agora') } else { "" }) }
+                        default { $(if (& $isConnected $profile) { (Get-WinForgeText 'conectada agora') } else { "" }) }
                     }
 
                     # O destaque marca a rede conectada; sem nenhuma, a primeira da lista é só a primeira em ordem alfabética.
-                    $options += @{ Key = [string]$position; Label = $profile.Ssid; Description = $about; Accent = ($position -eq 1 -and $connected -and $profile.Ssid -ceq $connected) }
+                    $options += @{ Key = [string]$position; Label = $profile.Ssid; Description = $about; Accent = ($position -eq 1 -and (& $isConnected $profile)) }
                 }
 
                 $options += @{ Key = "0"; Label = (Get-WinForgeText 'Voltar'); Exit = $true }
 
-                $answer = Read-WinForgeChoice -Message (Get-WinForgeText 'De qual rede?') -Options $options -DefaultKey "1" -ShowMenu
+                # Enter mostra a senha da rede conectada; sem ela, volta: a senha de uma rede qualquer (a primeira em ordem
+                # alfabética) não aparece por um Enter a mais.
+                $knownConnected = (@($ordered | Select-Object -First 1 | Where-Object { & $isConnected $_ }).Count -gt 0)
+                $answer = Read-WinForgeChoice -Message (Get-WinForgeText 'De qual rede?') -Options $options -DefaultKey $(if ($knownConnected) { "1" } else { "0" }) -ShowMenu
                 $index = 0
 
                 if (-not ([int]::TryParse([string]$answer, [ref]$index)) -or $index -lt 1 -or $index -gt $ordered.Count) {

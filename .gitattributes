@@ -6,10 +6,14 @@
 *.xaml  text eol=crlf
 *.md    text eol=crlf
 *.yml   text eol=crlf
+*.yaml  text eol=crlf
 *.json  text eol=crlf
 *.svg   text eol=crlf
+*.css   text eol=crlf
 *.po    text eol=crlf
 *.pot   text eol=crlf
+*.py    text eol=crlf
+*.txt   text eol=crlf
 
 # Imagens são binárias: nenhuma conversão de quebra de linha.
 *.ico   binary

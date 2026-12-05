@@ -1,11 +1,15 @@
-﻿#requires -Version 5.1
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+#requires -Version 5.1
+
 <#
 .SYNOPSIS
     Assina digitalmente (Authenticode) todos os scripts do WinForge.
 
 .DESCRIPTION
     Use com um certificado de assinatura de código emitido por uma autoridade confiável
-    (ou com Azure Trusted Signing). Scripts assinados reduzem avisos do SmartScreen/Defender
+    (por exemplo, o Open Source Code Signing da Certum). Scripts assinados reduzem avisos do SmartScreen/Defender
     e permitem usar ExecutionPolicy AllSigned. Certificado autoassinado só funciona nos PCs
     onde ele for instalado como confiável.
 

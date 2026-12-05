@@ -1,4 +1,7 @@
-﻿# Suporte do Windows: até quando esta versão recebe atualizações de segurança e, no Windows 10, se o PC pode ir para o
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Suporte do Windows: até quando esta versão recebe atualizações de segurança e, no Windows 10, se o PC pode ir para o
 # Windows 11.
 #
 # As datas vêm do catálogo (Catalog.psm1): a cópia embutida, ou a baixada quando for mais nova. A versão é a build do
@@ -107,8 +110,10 @@ function Get-WinForgeWindowsSupportStatus {
     Até quando esta versão do Windows recebe atualizações de segurança. State: Supported, EndingSoon (90 dias ou menos),
     Esu (o Windows 10 já sem suporte, mas com uma atualização que só sai para o programa ESU instalada), EsuAvailable
     (sem suporte e sem atualização do ESU instalada, mas ainda dá para entrar), Ended ou Unknown (Windows 11 ou mais novo
-    fora da lista, ou Windows Server). Level: Ok, Warn, Bad ou Normal. Text diz a situação; Advice, o que fazer.
-    EsuChecked diz se deu para conferir o ESU (revisão da build lida e catálogo com a primeira revisão só do ESU).
+    fora da lista, ou Windows Server). Level: Ok, Warn, Bad ou Normal. Text diz a situação; Advice, o que fazer; Next, o
+    item do WinForge onde se faz ("updates.windows" quando o que fazer fica no Windows Update: a versão nova, a 22H2 ou a
+    inscrição no ESU), ou "". EsuChecked diz se deu para conferir o ESU (revisão da build lida e catálogo com a primeira
+    revisão só do ESU).
     #>
     param (
         [int]$Build = (Get-WinForgeWindowsBuild),
@@ -147,6 +152,7 @@ function Get-WinForgeWindowsSupportStatus {
         Level      = "Normal"
         Text       = ""
         Advice     = ""
+        Next       = ""
     }
 
     if ($null -eq $entry) {
@@ -158,6 +164,7 @@ function Get-WinForgeWindowsSupportStatus {
             $status.Level = "Bad"
             $status.Text = (Get-WinForgeText 'Esta versão do Windows não recebe mais atualizações de segurança.')
             $status.Advice = $(if ($Build -ge 10240) { $update22H2 } else { (Get-WinForgeText 'Instale uma versão atual do Windows.') })
+            $status.Next = $(if ($Build -ge 10240) { "updates.windows" } else { "" })
         }
         elseif ($isServer) {
             $status.Product = $(if ($Build -gt 0) { "Windows Server (build $Build)" } else { "Windows Server" })
@@ -198,6 +205,7 @@ function Get-WinForgeWindowsSupportStatus {
                 else { (Get-WinForgeText 'As atualizações de segurança desta versão acabam em {0} ({1}).' "$endShown" "$(Get-WinForgeSupportDaysText -Days $status.DaysLeft)") }
             )
             $status.Advice = $(if ($isWindows11) { (Get-WinForgeText '{0} Faça isso antes da data.' "$upgradeAdvice") } else { (Get-WinForgeText 'Planeje a troca de versão antes da data.') })
+            $status.Next = $(if ($isWindows11) { "updates.windows" } else { "" })
         }
         else {
             $status.State = "Supported"
@@ -241,6 +249,7 @@ function Get-WinForgeWindowsSupportStatus {
                     else { (Get-WinForgeText 'Não recebe mais atualizações de segurança gratuitas desde {0}. Não foi possível conferir se este PC recebe as atualizações estendidas (ESU).' "$endShown") }
                 )
                 $status.Advice = (Get-WinForgeText 'Dá para receber as de segurança até {0} pelo programa ESU: inscreva-se em Configurações, Windows Update (atalho: Atualizações > Windows Update); se o PC já está inscrito, instale as atualizações pendentes por lá. Se o PC for compatível, a saída definitiva é o Windows 11.' "$esuShown")
+                $status.Next = "updates.windows"
             }
 
             return [PSCustomObject]$status
@@ -281,6 +290,8 @@ function Get-WinForgeWindowsSupportStatus {
         elseif ($Build -lt 19045) { $update22H2 }
         else { (Get-WinForgeText 'Se o PC for compatível, atualize para o Windows 11 em Atualizações > Windows Update.') }
     )
+    # A troca da edição de longo prazo e o ESU das empresas ficam com quem administra o PC; o resto, no Windows Update.
+    $status.Next = $(if ($class -eq "Ltsc" -or (-not $isWindows11 -and $firstEsu -gt 0 -and $class -eq "Enterprise" -and $null -ne $orgEnd -and $Today -le $orgEnd)) { "" } else { "updates.windows" })
 
     return [PSCustomObject]$status
 }
@@ -655,6 +666,14 @@ function Show-WinForgeWindowsSupport {
                 else { New-WinForgeResult -Kind Warning -Detail (Get-WinForgeText 'não foi possível conferir se este PC recebe as atualizações estendidas (ESU)') -Title $title }
             }
             default { New-WinForgeResult -Kind Warning -Detail (Get-WinForgeText 'esta versão não recebe mais atualizações de segurança') -Title $title }
+        }
+
+        # O que fazer (a versão nova do Windows, a 22H2 ou a inscrição no ESU) fica no Windows Update: a faixa leva até lá,
+        # em vez de só dizer o caminho.
+        $next = [string](Get-WinForgeJsonValue -Object $status -Name "Next" -Default "")
+
+        if ($null -ne $final -and [string]$final.Kind -eq "Warning" -and $next) {
+            [void](Set-WinForgeResultView -Result $final -Next $next -NextLabel (Get-WinForgeText 'Abrir o Windows Update'))
         }
     }
     catch {

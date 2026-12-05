@@ -1,4 +1,8 @@
-﻿#requires -Version 5.1
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+#requires -Version 5.1
+
 <#
 .SYNOPSIS
     WinForge com janela (WPF): as ações rodam dentro da própria janela, sem abrir terminal.
@@ -414,6 +418,8 @@ $script:SearchFirstCard = $null
 $script:SearchPanel = $null
 $script:SearchShownKey = ""
 $script:SearchMaxCards = 30
+# Sem resultado: a fileira das buscas sugeridas, onde a seta para baixo leva o foco (como leva ao primeiro resultado).
+$script:SearchSuggestionsRow = $null
 # SearchEnterOpens: o Enter abre o primeiro resultado (falso numa busca corrigida ou parcial com uma ação em primeiro, em
 # que ele só seleciona). SearchEnterPending: o Enter foi apertado na caixa e age quando a tecla for solta.
 $script:SearchEnterOpens = $false
@@ -421,6 +427,10 @@ $script:SearchEnterPending = $false
 $script:FocusTweakId = ""
 $script:FocusRow = $null
 $script:TweaksScrollBack = $null
+# Atualizar estado (o botão ou o F5) refaz a página de ajustes: TweaksRefreshFocus diz para onde o foco do teclado volta
+# quando a lista fica pronta ("refresh" = o botão; senão, o Id da chave em que ele estava; "" = nenhum).
+$script:TweaksRefreshButton = $null
+$script:TweaksRefreshFocus = ""
 # A chave de um ajuste muda na própria linha (Start-GuiAction -InPlace): InPlaceRun diz qual linha e de que página, até a
 # ação terminar ou a tela de execução abrir. TweakRows guarda as partes de cada linha da página de ajustes desenhada (a
 # linha, o estado, a chave e o ajuste lido), e TweaksOverview, a lista lida, de onde sai o resumo do alto.
@@ -805,7 +815,7 @@ function Set-GuiDisplayFont {
     <#
     Põe a fonte dos títulos (a que Set-GuiTypography escolheu) num texto montado pelo script, direto na propriedade, e o
     desenho ideal da letra, feito para os tamanhos grandes. Direto, e não pelo recurso: o recurso só é procurado quando o
-    texto entra na tela, e um valor que o WPF recusasse ali tiraria da tela a parte inteira, sem aviso (a R39). Sem a
+    texto entra na tela, e um valor que o WPF recusasse ali tiraria da tela a parte inteira, sem aviso. Sem a
     fonte escolhida (a janela ainda abrindo, ou a escolha que falhou), o texto fica com a fonte da janela.
     #>
     param ([Parameter(Mandatory)]$Element)
@@ -1455,9 +1465,15 @@ function Set-GuiThemePreference {
     # A opção que já está marcada não muda nada (nem refaz a página), como no Idioma.
     if ($Value -eq $script:ThemePreference) { return }
 
+    # Sem conseguir guardar (o arquivo das preferências preso por outro programa ou ilegível), nada muda, como no Idioma:
+    # aplicada só agora, a aparência voltaria à de antes na próxima vez que o WinForge abrisse, sem nenhum aviso.
+    if (-not (Set-WinForgeSetting -Name "Theme" -Value $Value)) {
+        [void](Show-GuiMessage -Icon Warning -Title (Get-WinForgeText 'A aparência não foi guardada') -Text (Get-WinForgeText 'Tente de novo.'))
+        return
+    }
+
     $script:ThemePreference = $Value
     $script:AppearanceRefocus = $true
-    [void](Set-WinForgeSetting -Name "Theme" -Value $Value)
 
     if (-not (Update-GuiTheme) -and $pagesView.Visibility -eq "Visible" -and $script:CurrentPage -eq "app") {
         # O tema na tela continua o mesmo (por exemplo, "Automático" com o Windows no claro): só a opção marcada muda.
@@ -3526,7 +3542,7 @@ function New-GuiActionRow {
         [string]$Context = "",
         [switch]$EnterHint,
 
-        # Sem o ícone do assunto: a linha dentro de um grupo de ajustes começa o texto onde as chaves começam (a UX13 da R38).
+        # Sem o ícone do assunto: a linha dentro de um grupo de ajustes começa o texto onde as chaves começam.
         [switch]$NoIcon
     )
 
@@ -3577,7 +3593,13 @@ function New-GuiActionRow {
     $lines = @()
     if (-not [string]::IsNullOrEmpty($Context)) { $lines += New-GuiText -Text $Context -Size $script:Type.Caption -Color $script:Theme.Muted }
     $lines += New-GuiText -Text ([string]$Item.Label) -Size $script:Type.Body -Bold $true
-    if (-not [string]::IsNullOrEmpty($about)) { $lines += New-GuiText -Text $about -Size $script:Type.Caption -Color $script:Theme.Muted }
+
+    if (-not [string]::IsNullOrEmpty($about)) {
+        $aboutLine = New-GuiText -Text $about -Size $script:Type.Caption -Color $script:Theme.Muted
+        # Dentro de um grupo de ajustes, a frase fica à mesma distância do nome que a das chaves (New-GuiTweakRow).
+        if ($NoIcon) { $aboutLine.Margin = New-Object System.Windows.Thickness (0, 2, 0, 0) }
+        $lines += $aboutLine
+    }
 
     # Uma linha para cada texto: o que não cabe termina em reticências e aparece inteiro na dica.
     foreach ($line in $lines) {
@@ -4218,7 +4240,8 @@ function Get-GuiHomeFitWidth {
     <#
     A largura que um cartão do Início precisa para não cortar texto: a linha mais larga dele (Rows: o nome com a seta, o
     complemento com o "em uso"), mais o que a moldura põe em volta (o recuo, o contorno e a margem, medidos como a
-    diferença entre o cartão e o conteúdo). O valor grande não entra: ele diminui até caber (New-GuiValueBox).
+    diferença entre o cartão e o conteúdo, ou Frame, quando a parte o traz: nos números do histórico, o recuo e o traço
+    mudam com as colunas, e vale o de lado a lado). O valor grande não entra: ele diminui até caber (New-GuiValueBox).
     #>
     param ([Parameter(Mandatory)]$Part)
 
@@ -4228,7 +4251,9 @@ function Get-GuiHomeFitWidth {
         if ($null -ne $row) { $rows = [Math]::Max($rows, (Measure-GuiNaturalWidth -Element $row)) }
     }
 
-    $frame = (Measure-GuiNaturalWidth -Element $Part.Card) - (Measure-GuiNaturalWidth -Element $Part.Content)
+    if ($null -ne $Part.PSObject.Properties["Frame"]) { $frame = [double]$Part.Frame }
+    else { $frame = (Measure-GuiNaturalWidth -Element $Part.Card) - (Measure-GuiNaturalWidth -Element $Part.Content) }
+
     return ([Math]::Max(0.0, $frame) + $rows)
 }
 
@@ -4313,7 +4338,9 @@ function New-GuiValueSummary {
     "Histórico neste PC", no fim do Início: o que o WinForge já fez aqui, só com o que ele anota
     (Get-WinForgeHomeValueSummary): o espaço que as manutenções liberaram, quantas foram feitas e as mudanças anotadas (com
     quantas têm desfazer). Os números ficam grandes, direto na página, com um traço entre eles; cada um leva à tela de onde
-    vem. Só os números que existem aparecem; sem nenhum, $null. Devolve o título, o traço e a fileira, nesta ordem.
+    vem. Lado a lado só quando o nome e o número com a nota de cada um cabem inteiros, como nos cartões de "Seu PC"; senão,
+    um embaixo do outro. Só os números que existem aparecem; sem nenhum, $null. Devolve o título, o traço e a fileira numa
+    peça só.
     #>
     $summary = $null
 
@@ -4349,6 +4376,7 @@ function New-GuiValueSummary {
     $grid = New-Object System.Windows.Controls.Primitives.UniformGrid
     $grid.Margin = New-Object System.Windows.Thickness (0, 0, 12, 0)
     $holders = @()
+    $fit = @()
 
     foreach ($cell in $cells) {
         $item = Get-WinForgeNavItem -Id $cell.Opens
@@ -4361,7 +4389,8 @@ function New-GuiValueSummary {
         $button.HorizontalContentAlignment = "Left"
 
         $stack = New-Object System.Windows.Controls.StackPanel
-        [void]$stack.Children.Add((New-GuiText -Text $cell.Label -Size $script:Type.Body -Color $script:Theme.Muted))
+        $name = New-GuiText -Text $cell.Label -Size $script:Type.Body -Color $script:Theme.Muted
+        [void]$stack.Children.Add($name)
 
         # O número grande (diminui até caber na coluna) e, logo ao lado, embaixo, a nota ("27 com desfazer").
         $value = New-Object System.Windows.Controls.DockPanel
@@ -4401,10 +4430,15 @@ function New-GuiValueSummary {
         $holder.BorderBrush = New-GuiBrush $script:Theme.Line
         $holder.Child = $button
         [void]$grid.Children.Add($holder)
+
+        # O que precisa caber inteiro (Get-GuiHomeFitWidth): o nome e o número com a nota. Lado a lado, o primeiro tem só o
+        # recuo da direita; os outros, também o da esquerda e o traço (Set-GuiHomeDividers).
+        $frame = $(if ($holders.Count -eq 0) { $button.Padding.Right } else { 20 + $button.Padding.Right + 1 })
+        $fit += [PSCustomObject]@{ Holder = $holder; Card = $button; Content = $stack; Rows = @($name, $value); Frame = $frame; Grid = $null }
         $holders += $holder
     }
 
-    Set-GuiHomeColumns -Grid $grid -Count $cells.Count -MinWidth (200 * $script:TextScale) -Divided $holders
+    Set-GuiHomeColumns -Grid $grid -Count $cells.Count -MinWidth (200 * $script:TextScale) -Fit $fit -Divided $holders
 
     # O título, o traço e os números numa peça só: a parte entra (ou fica de fora) inteira (Add-GuiHomePart).
     $section = New-Object System.Windows.Controls.StackPanel
@@ -4641,6 +4675,8 @@ function Set-GuiHomeStamp {
     if ($null -ne $script:HomeStampText) { $script:HomeStampText.Text = $Text }
 
     if ($null -ne $script:HomeRefreshButton) {
+        try { [System.Windows.Automation.AutomationProperties]::SetHelpText($script:HomeRefreshButton, $Text) } catch { Write-Verbose "Leitor de tela: $($_.Exception.Message)" }
+
         # Desligado, o botão perde o foco do teclado: a nota refeita no fim da leitura o devolve (Get-GuiHomeHealthFocus).
         if (-not $CanRefresh -and $script:HomeRefreshButton.IsKeyboardFocused) { $script:HomeRefreshFocus = $true }
         $script:HomeRefreshButton.IsEnabled = $CanRefresh
@@ -4669,6 +4705,16 @@ function New-GuiHomeStampBar {
     $refresh.ToolTip = (Get-WinForgeText 'Ler o PC de novo (F5)')
     $refresh.IsEnabled = [bool]$script:HomeStamp.CanRefresh
     Set-GuiAutomationName -Element $refresh -Name (Get-WinForgeText 'Ler o estado do PC de novo')
+
+    # O Narrador diz o atalho e, como ajuda, quando foi a leitura ("Atualizado às 14:20"), que fica ao lado, só na tela.
+    try {
+        [System.Windows.Automation.AutomationProperties]::SetAcceleratorKey($refresh, "F5")
+        [System.Windows.Automation.AutomationProperties]::SetHelpText($refresh, [string]$script:HomeStamp.Text)
+    }
+    catch {
+        Write-Verbose "Leitor de tela: $($_.Exception.Message)"
+    }
+
     $refresh.Add_Click({ Request-GuiHomeRefresh })
     [void]$bar.Children.Add($refresh)
 
@@ -4827,7 +4873,7 @@ function Show-GuiHomeResult {
     $script:HomeBanner.Children.Clear()
     Add-GuiHomeNotices -Notices $Snapshot.Notices
 
-    # A configuração inicial, com o agendamento lido junto (uma leitura de antes da R40 não o tem: não agendada).
+    # A configuração inicial, com o agendamento lido junto (uma leitura de uma versão antiga não o tem: não agendada).
     Update-GuiSetupCard -ScheduleDone ([bool](Get-WinForgeJsonValue -Object $Snapshot -Name "ScheduleSetup" -Default $false))
 }
 
@@ -5691,7 +5737,6 @@ function New-GuiPageStatus {
         $line = New-Object System.Windows.Controls.DockPanel
 
         $label = New-GuiText -Text ([string]$row.Label) -Size $script:Type.Body -Color $script:Theme.Muted
-        $label.Width = 160
         Set-GuiDock -Element $label -Side "Left"
         [void]$line.Children.Add($label)
 
@@ -5711,7 +5756,28 @@ function New-GuiPageStatus {
         $text = New-GuiText -Text ([string]$row.Text) -Size $script:Type.Body -Color $(if ($colors.ContainsKey($level)) { $colors[$level] } else { $script:Theme.Text })
         [void]$line.Children.Add($text)
 
-        $lines += [PSCustomObject]@{ Line = $line; Item = $item; Spoken = "$([string]$row.Label): $([string]$row.Text)" }
+        $lines += [PSCustomObject]@{ Line = $line; Label = $label; Item = $item; Spoken = "$([string]$row.Label): $([string]$row.Text)" }
+    }
+
+    # Os rótulos de todas as linhas com a mesma largura: 160, ou, quando um rótulo não cabe nisso (o texto do Windows em
+    # 150% ou 225%), a dele, com 16 de espaço até a frase. Com 160 fixos, o rótulo quebrava em duas linhas e, em 225%, uma
+    # palavra longa era cortada no meio. Medido antes de ganhar a largura, que limitaria a medida.
+    $labelWidth = 160.0
+
+    foreach ($entry in $lines) {
+        $natural = Measure-GuiNaturalWidth -Element $entry.Label
+        if ($natural -gt 160) { $labelWidth = [Math]::Max($labelWidth, [Math]::Ceiling($natural + 16)) }
+    }
+
+    foreach ($entry in $lines) {
+        $entry.Label.Width = $labelWidth
+        $entry.Label.HorizontalAlignment = "Left"
+
+        # Numa faixa estreita para um rótulo largo (a janela pequena com o texto em 225%), o rótulo vai para cima da frase,
+        # em vez de deixá-la numa coluna estreita (Update-GuiPageStatusLine). No bloco ligado ao evento, $this é a linha que
+        # mudou de tamanho (o PowerShell passa assim quem disparou o evento).
+        $entry.Line.Tag = $labelWidth
+        $entry.Line.Add_SizeChanged({ Update-GuiPageStatusLine -Line $this })
     }
 
     if (@($lines | Where-Object { $null -ne $_.Item }).Count -eq 0) {
@@ -5760,6 +5826,16 @@ function New-GuiPageStatus {
     return $group.Element
 }
 
+function Update-GuiPageStatusLine {
+    # Uma linha da faixa do alto (New-GuiPageStatus): o rótulo à esquerda quando a frase fica com pelo menos a largura
+    # dele (Tag); senão, o rótulo em cima da frase.
+    param ([Parameter(Mandatory)]$Line)
+
+    $width = [double]$Line.Tag
+    $stacked = ($Line.ActualWidth -gt 0 -and ($Line.ActualWidth - $width) -lt $width)
+    Set-GuiDock -Element $Line.Children[0] -Side $(if ($stacked) { "Top" } else { "Left" })
+}
+
 function Set-GuiChoiceGroupKeyboard {
     <#
     O teclado de um grupo de escolhas na própria página (Aparência e Idioma), como um grupo de opções do Windows: o Tab
@@ -5783,11 +5859,25 @@ function Set-GuiChoiceGroupKeyboard {
     }
 }
 
-function New-GuiAppearanceCard {
-    # Sobre o WinForge > Aparência: como o Windows (o padrão), clara ou escura. Vale na hora, sem reabrir a janela.
+function New-GuiChoiceCard {
+    <#
+    Um cartão de escolha de Sobre o WinForge (Aparência, Idioma): o nome e a frase à esquerda e o grupo de escolhas
+    (Buttons, já prontos, cada um com o clique e o nome para o leitor de tela) à direita, com o teclado de um grupo de
+    opções do Windows (Set-GuiChoiceGroupKeyboard, entrando em Selected). Numa largura em que a frase ficaria espremida (a
+    janela estreita, o texto do Windows em 150% ou 225%), o grupo desce para baixo dela e, se nem assim couber numa linha,
+    quebra em duas (Update-GuiChoiceCardLayout).
+    #>
+    param (
+        [Parameter(Mandatory)][string]$Tag,
+        [Parameter(Mandatory)][string]$Title,
+        [Parameter(Mandatory)][string]$Hint,
+        [Parameter(Mandatory)][object[]]$Buttons,
+        $Selected = $null
+    )
+
     $border = New-GuiPanelBorder
     $border.Margin = New-Object System.Windows.Thickness (0, 0, 12, 16)
-    $border.Tag = "appearance"
+    $border.Tag = $Tag
 
     $row = New-Object System.Windows.Controls.DockPanel
 
@@ -5799,9 +5889,61 @@ function New-GuiAppearanceCard {
     $segment.Margin = New-Object System.Windows.Thickness (16, 0, 0, 0)
     Set-GuiDock -Element $segment -Side "Right"
 
-    $choices = New-Object System.Windows.Controls.StackPanel
-    $choices.Orientation = "Horizontal"
-    Set-GuiAutomationName -Element $choices -Name (Get-WinForgeText 'Aparência')
+    # Numa linha só enquanto couber; numa faixa mais estreita que o grupo inteiro, a escolha que não cabe vai para baixo.
+    $choices = New-Object System.Windows.Controls.WrapPanel
+    Set-GuiAutomationName -Element $choices -Name $Title
+    foreach ($button in $Buttons) { [void]$choices.Children.Add($button) }
+
+    Set-GuiChoiceGroupKeyboard -Panel $choices -Selected $Selected
+    $segment.Child = $choices
+    [void]$row.Children.Add($segment)
+
+    $text = New-Object System.Windows.Controls.StackPanel
+    $text.VerticalAlignment = "Center"
+    [void]$text.Children.Add((New-GuiText -Text $Title -Size $script:Type.Body -Bold $true))
+
+    $note = New-GuiText -Text $Hint -Size $script:Type.Caption -Color $script:Theme.Muted
+    $note.Margin = New-Object System.Windows.Thickness (0, 2, 0, 0)
+    [void]$text.Children.Add($note)
+    [void]$row.Children.Add($text)
+
+    # No bloco ligado ao evento, $this é o cartão que mudou de tamanho (o PowerShell passa assim quem disparou o evento),
+    # como nas linhas do resumo do alto. Uma mudança só de altura dá o mesmo arranjo.
+    $row.Add_SizeChanged({ Update-GuiChoiceCardLayout -Row $this })
+
+    Set-GuiPanelContent -Panel $border -Content $row
+
+    return $border
+}
+
+function Update-GuiChoiceCardLayout {
+    <#
+    O grupo de escolhas de um cartão de Sobre o WinForge (New-GuiChoiceCard) à direita da frase quando ela fica com pelo
+    menos 240 de largura (já no tamanho do texto do Windows) ao lado dele, a mesma regra do cartão da nota do Início
+    (Test-WinForgeHeroWide); senão, embaixo da frase, encostado à esquerda. Antes, as quatro escolhas do Idioma tomavam a
+    largura numa janela estreita, e a frase ficava numa coluna de uma ou duas palavras por linha.
+    #>
+    param ([Parameter(Mandatory)]$Row)
+
+    try {
+        $segment = $Row.Children[0]
+
+        # A largura que o grupo pede numa linha só, com os 16 de espaço até a frase (a margem de agora muda com o lado).
+        $need = (Measure-GuiNaturalWidth -Element $segment) - $segment.Margin.Left - $segment.Margin.Right + 16
+        $wide = Test-WinForgeHeroWide -Width $Row.ActualWidth -ScoreWidth $need -MinText (240 * $script:TextScale)
+
+        Set-GuiDock -Element $segment -Side $(if ($wide) { "Right" } else { "Bottom" })
+        $segment.HorizontalAlignment = $(if ($wide) { "Stretch" } else { "Left" })
+        $segment.Margin = $(if ($wide) { New-Object System.Windows.Thickness (16, 0, 0, 0) } else { New-Object System.Windows.Thickness (0, 12, 0, 0) })
+    }
+    catch {
+        Write-Verbose "Cartão de escolha: $($_.Exception.Message)"
+    }
+}
+
+function New-GuiAppearanceCard {
+    # Sobre o WinForge > Aparência: como o Windows (o padrão), clara ou escura. Vale na hora, sem reabrir a janela.
+    $buttons = @()
     $chosen = $null
 
     foreach ($option in @(
@@ -5809,20 +5951,13 @@ function New-GuiAppearanceCard {
             @{ Value = "Light"; Text = (Get-WinForgeText 'Claro') },
             @{ Value = "Dark"; Text = (Get-WinForgeText 'Escuro') }
         )) {
+        $selected = ($script:ThemePreference -eq $option.Value)
         $button = New-Object System.Windows.Controls.Button
-
-        if ($script:ThemePreference -eq $option.Value) {
-            $button.Style = $window.FindResource("SegmentButtonSelected")
-        }
-        else {
-            $button.Style = $window.FindResource("SegmentButton")
-        }
-
+        $button.Style = $window.FindResource($(if ($selected) { "SegmentButtonSelected" } else { "SegmentButton" }))
         $button.Content = $option.Text
         $button.Tag = $option.Value
 
         # O leitor de tela diz qual opção está marcada (a cor do botão não chega até ele).
-        $selected = ($script:ThemePreference -eq $option.Value)
         Set-GuiAutomationName -Element $button -Name $(if ($selected) { (Get-WinForgeText 'Aparência: {0}, selecionada' "$($option.Text)") } else { (Get-WinForgeText 'Aparência: {0}' "$($option.Text)") })
         if ($selected -and $script:AppearanceRefocus) { $script:AppearanceFocusTarget = $button }
 
@@ -5830,56 +5965,26 @@ function New-GuiAppearanceCard {
             param ($sender, $eventArgs)
             Set-GuiThemePreference -Value ([string]$sender.Tag)
         })
-        [void]$choices.Children.Add($button)
+        $buttons += $button
         if ($selected) { $chosen = $button }
     }
 
-    Set-GuiChoiceGroupKeyboard -Panel $choices -Selected $chosen
-    $segment.Child = $choices
-    [void]$row.Children.Add($segment)
-
-    $text = New-Object System.Windows.Controls.StackPanel
-    $text.VerticalAlignment = "Center"
-    [void]$text.Children.Add((New-GuiText -Text (Get-WinForgeText 'Aparência') -Size $script:Type.Body -Bold $true))
-
-    $hint = New-GuiText -Text (Get-WinForgeText 'Automático acompanha o tema claro ou escuro escolhido nas Configurações do Windows.') -Size $script:Type.Caption -Color $script:Theme.Muted
-    $hint.Margin = New-Object System.Windows.Thickness (0, 2, 0, 0)
-    [void]$text.Children.Add($hint)
-    [void]$row.Children.Add($text)
-
-    Set-GuiPanelContent -Panel $border -Content $row
-
-    return $border
+    return (New-GuiChoiceCard -Tag "appearance" -Title (Get-WinForgeText 'Aparência') -Hint (Get-WinForgeText 'Automático acompanha o tema claro ou escuro escolhido nas Configurações do Windows.') -Buttons $buttons -Selected $chosen)
 }
 
 function New-GuiLanguageCard {
     # Sobre o WinForge > Idioma: como o Windows (o padrão), português, inglês ou espanhol. Cada idioma aparece escrito
     # nele mesmo, para quem não lê o idioma atual achar o seu. Vale ao abrir de novo (Set-GuiLanguagePreference).
-    $border = New-GuiPanelBorder
-    $border.Margin = New-Object System.Windows.Thickness (0, 0, 12, 16)
-    $border.Tag = "language"
 
     # A escolha guardada, relida a cada vez: o menu de texto (aberto em outra janela) também pode tê-la mudado.
     try { $script:LanguagePreference = Get-WinForgeLanguagePreference } catch { Write-Verbose "Idioma: $($_.Exception.Message)" }
 
-    $row = New-Object System.Windows.Controls.DockPanel
-
-    $segment = New-Object System.Windows.Controls.Border
-    $segment.Background = New-GuiBrush $script:Theme.Inset
-    $segment.CornerRadius = New-Object System.Windows.CornerRadius 4
-    $segment.Padding = New-Object System.Windows.Thickness 2
-    $segment.VerticalAlignment = "Center"
-    $segment.Margin = New-Object System.Windows.Thickness (16, 0, 0, 0)
-    Set-GuiDock -Element $segment -Side "Right"
-
-    $choices = New-Object System.Windows.Controls.StackPanel
-    $choices.Orientation = "Horizontal"
-    Set-GuiAutomationName -Element $choices -Name (Get-WinForgeText 'Idioma')
+    $buttons = @()
     $chosen = $null
 
     foreach ($option in @(Get-WinForgeLanguageChoices)) {
-        $button = New-Object System.Windows.Controls.Button
         $selected = ($script:LanguagePreference -eq [string]$option.Id)
+        $button = New-Object System.Windows.Controls.Button
         $button.Style = $window.FindResource($(if ($selected) { "SegmentButtonSelected" } else { "SegmentButton" }))
         $button.Content = [string]$option.Label
         $button.Tag = [string]$option.Id
@@ -5892,26 +5997,11 @@ function New-GuiLanguageCard {
             param ($sender, $eventArgs)
             Set-GuiLanguagePreference -Value ([string]$sender.Tag)
         })
-        [void]$choices.Children.Add($button)
+        $buttons += $button
         if ($selected) { $chosen = $button }
     }
 
-    Set-GuiChoiceGroupKeyboard -Panel $choices -Selected $chosen
-    $segment.Child = $choices
-    [void]$row.Children.Add($segment)
-
-    $text = New-Object System.Windows.Controls.StackPanel
-    $text.VerticalAlignment = "Center"
-    [void]$text.Children.Add((New-GuiText -Text (Get-WinForgeText 'Idioma') -Size $script:Type.Body -Bold $true))
-
-    $hint = New-GuiText -Text (Get-WinForgeText 'Automático segue o idioma do Windows; fora do português e do espanhol, fica em inglês.') -Size $script:Type.Caption -Color $script:Theme.Muted
-    $hint.Margin = New-Object System.Windows.Thickness (0, 2, 0, 0)
-    [void]$text.Children.Add($hint)
-    [void]$row.Children.Add($text)
-
-    Set-GuiPanelContent -Panel $border -Content $row
-
-    return $border
+    return (New-GuiChoiceCard -Tag "language" -Title (Get-WinForgeText 'Idioma') -Hint (Get-WinForgeText 'Automático segue o idioma do Windows; fora do português e do espanhol, fica em inglês.') -Buttons $buttons -Selected $chosen)
 }
 
 function Show-GuiListPage {
@@ -5956,21 +6046,30 @@ function Show-GuiListPage {
     # Com outro antivírus protegendo o PC (o que o Início leu), as ações do Windows Defender não fariam nada; num PC sem
     # bateria, Saúde da bateria só diria isso: saem da página (Test-WinForgeNavItemHidden, a mesma regra da busca).
     $hidden = Get-GuiHiddenItemState
+    $listed = {
+        param ($Item)
+        # Itens fora da lista (o histórico de manutenções, aberto pela faixa do alto): a busca e o console chegam neles.
+        -not (Test-WinForgeNavItemHidden -Id ([string]$Item.Id) @hidden) -and -not ($null -ne $Item.PSObject.Properties["Unlisted"] -and [bool]$Item.Unlisted)
+    }
+
+    # O destaque vem no alto, logo abaixo do resumo, mesmo quando o item dele não é o primeiro da página: na Rede, o Testar
+    # conectividade vem depois de Informações de rede (a ordem do console, do mais simples ao que mexe mais), e o cartão
+    # ficava no meio da página, entre as duas seções.
+    if (-not $heroShown) {
+        $accent = @($Page.Items | Where-Object { [bool]$_.Accent -and (& $listed $_) }) | Select-Object -First 1
+
+        if ($null -ne $accent) {
+            [void]$contentPanel.Children.Add((New-GuiHeroCard -Item $accent))
+            $heroShown = $true
+            $heroId = [string]$accent.Id
+        }
+    }
 
     foreach ($item in $Page.Items) {
-        if (Test-WinForgeNavItemHidden -Id ([string]$item.Id) @hidden) { continue }
+        if (-not (& $listed $item)) { continue }
 
-        # Itens fora da lista (o histórico de manutenções, aberto pela faixa do alto): a busca e o console chegam neles.
-        if ($null -ne $item.PSObject.Properties["Unlisted"] -and [bool]$item.Unlisted) { continue }
-
-        # O destaque já posto no alto (Sobre o WinForge) não se repete na lista.
+        # O destaque já posto no alto não se repete na lista.
         if ($heroId -and [string]$item.Id -eq $heroId) { continue }
-
-        if ([bool]$item.Accent -and -not $heroShown) {
-            [void]$contentPanel.Children.Add((New-GuiHeroCard -Item $item))
-            $heroShown = $true
-            continue
-        }
 
         $itemGroup = [string]$item.Group
 
@@ -6017,7 +6116,7 @@ function New-GuiTweakRow {
     $text = New-Object System.Windows.Controls.StackPanel
     [void]$text.Children.Add((New-GuiText -Text $Tweak.Name -Size $script:Type.Body -Bold $true))
 
-    # A frase curta (até 60 letras); a inteira, quando é outra, aparece ao passar o mouse (a UX15 da R38).
+    # A frase curta (até 60 letras); a inteira, quando é outra, aparece ao passar o mouse.
     $detail = [string](Get-WinForgeTweakField -Entry $Tweak -Name "Detail" -Default $Tweak.Description)
     $description = New-GuiText -Text $Tweak.Description -Size $script:Type.Caption -Color $script:Theme.Muted
     $description.Margin = New-Object System.Windows.Thickness (0, 2, 0, 0)
@@ -6099,7 +6198,7 @@ function New-GuiTweakRow {
         $want = $(if (-not $known) { "" } elseif ($shown) { "Off" } else { "On" })
 
         try {
-            # A chave muda na própria linha (UX19 da R38): a tela de execução só abre se a ação perguntar algo ou terminar com
+            # A chave muda na própria linha: a tela de execução só abre se a ação perguntar algo ou terminar com
             # algo a ler.
             Start-GuiAction -Label $tweak.Name -Command (Get-GuiTweakCommand -Id $tweak.Id -Ask:(-not $known) -Want $want) -RequiresAdmin ([bool]$tweak.RequiresAdmin) -FocusTweak ([string]$tweak.Id) -InPlace
         }
@@ -6237,7 +6336,7 @@ function Set-GuiTweaksStatus {
 
 function New-GuiTweaksSkeleton {
     # Enquanto a página lê o Windows: um cartão com linhas-esqueleto do tamanho das linhas de ajuste (como os cartões do
-    # Início), no lugar de um texto (a UX16 da R38). O leitor de tela ouve que a página está lendo.
+    # Início), no lugar de um texto. O leitor de tela ouve que a página está lendo.
     $holder = New-Object System.Windows.Controls.StackPanel
     $holder.Tag = "loading"
     Set-GuiAutomationName -Element $holder -Name (Get-WinForgeText 'Lendo o estado atual dos ajustes...')
@@ -6457,14 +6556,18 @@ function Show-GuiMoreMenu {
 }
 
 function New-GuiTweakActionRow {
-    # Uma ação da página dentro do grupo de ajustes da categoria dela (ListCategory): a linha de lista, sem o ícone, com o
-    # texto alinhado ao das chaves do grupo.
+    <#
+    Uma ação da página dentro do grupo de ajustes da categoria dela (ListCategory): a linha de lista, sem o ícone, com a
+    medida das chaves do grupo (New-GuiTweakRow, 1 de contorno e 10 e 11 de espaço por dentro, numa faixa 10 mais larga que
+    o texto): o nome e a frase começam onde os delas começam, o ícone de abrir fora termina onde a chave termina, e a linha
+    tem a mesma altura, também com o texto do Windows maior. O fundo sob o mouse continua de uma borda à outra do grupo.
+    #>
     param ([Parameter(Mandatory)]$Item)
 
     $row = New-GuiActionRow -Item $Item -NoIcon
     $row.Margin = New-Object System.Windows.Thickness (-14, 2, -14, 2)
-    $row.Padding = New-Object System.Windows.Thickness (14, 10, 12, 10)
-    $row.MinHeight = 56
+    $row.Padding = New-Object System.Windows.Thickness (15, 12, 15, 12)
+    $row.MinHeight = 62
 
     return $row
 }
@@ -6523,25 +6626,79 @@ function Show-GuiTweaksPage {
 
     $refresh = New-GuiButton -Text (Get-WinForgeText 'Atualizar estado') -Kind Ghost -Icon "refresh"
     $refresh.Margin = New-Object System.Windows.Thickness (0, 0, 0, 8)
-    # Atualizar estado relê os ajustes sem voltar a lista para o topo: a lista é refeita depois (Update-GuiTweaksList), e
-    # a rolagem volta ao ponto de antes quando ela fica pronta. A página é a aberta (Ajustes do Windows ou Personalização).
-    $refresh.Add_Click({
-        $script:TweaksScrollBack = $pageScroll.VerticalOffset
-        Show-GuiPage -Id $script:CurrentPage
-    })
+    # O atalho, como no botão de ler de novo do Início: na dica e para o leitor de tela.
+    $refresh.ToolTip = (Get-WinForgeText 'Ler os ajustes do Windows de novo (F5)')
+    try { [System.Windows.Automation.AutomationProperties]::SetAcceleratorKey($refresh, "F5") } catch { Write-Verbose "Leitor de tela: $($_.Exception.Message)" }
+    # Atualizar estado relê os ajustes sem perder o lugar (Request-GuiTweaksRefresh). A página é a aberta (Ajustes do
+    # Windows ou Personalização).
+    $refresh.Add_Click({ Request-GuiTweaksRefresh -Page $script:CurrentPage })
+    $script:TweaksRefreshButton = $refresh
     [void]$bar.Children.Add($refresh)
 
     [void]$contentPanel.Children.Add($bar)
 
     # O que a chave faz fica na dica dela; o resumo do alto (os recomendados em uso e o que o WinForge mudou) entra logo
-    # abaixo dos botões depois da leitura (a UX14 da R38).
+    # abaixo dos botões depois da leitura.
     [void]$contentPanel.Children.Add((New-GuiTweaksSkeleton))
 
     Invoke-GuiDeferred -Action { Update-GuiTweaksList }
 }
 
+function Request-GuiTweaksRefresh {
+    <#
+    Atualizar estado (o botão ou o F5) numa página de ajustes: lê tudo de novo sem perder o lugar. A rolagem volta ao ponto
+    de antes, e o foco do teclado, para onde estava (o próprio botão, ou a chave em que ele estava), quando a lista fica
+    pronta (Update-GuiTweaksList). Antes, o F5 voltava a página para o topo, e o foco se perdia com a página refeita.
+    #>
+    param ([Parameter(Mandatory)][string]$Page)
+
+    $script:TweaksScrollBack = $pageScroll.VerticalOffset
+    $script:TweaksRefreshFocus = ""
+
+    try {
+        if ($null -ne $script:TweaksRefreshButton -and $script:TweaksRefreshButton.IsKeyboardFocusWithin) {
+            $script:TweaksRefreshFocus = "refresh"
+        }
+        else {
+            foreach ($id in @($script:TweakRows.Keys)) {
+                $toggle = $script:TweakRows[$id].Toggle
+                if ($null -ne $toggle -and $toggle.IsKeyboardFocusWithin) { $script:TweaksRefreshFocus = [string]$id; break }
+            }
+        }
+    }
+    catch {
+        Write-Verbose "Foco antes de atualizar: $($_.Exception.Message)"
+    }
+
+    Show-GuiPage -Id $Page
+}
+
+function Restore-GuiTweaksRefreshFocus {
+    # Depois de Atualizar estado, o foco do teclado volta ao botão ou à chave nova do mesmo ajuste (TweaksRefreshFocus).
+    $target = [string]$script:TweaksRefreshFocus
+    $script:TweaksRefreshFocus = ""
+
+    if (-not $target) { return }
+
+    try {
+        if ($target -eq "refresh") {
+            if ($null -ne $script:TweaksRefreshButton) { [void]$script:TweaksRefreshButton.Focus() }
+        }
+        elseif ($script:TweakRows.ContainsKey($target) -and $script:TweakRows[$target].Toggle.IsEnabled) {
+            [void]$script:TweakRows[$target].Toggle.Focus()
+        }
+    }
+    catch {
+        Write-Verbose "Foco depois de atualizar: $($_.Exception.Message)"
+    }
+}
+
 function Set-GuiTweakFocus {
-    # Destaca a linha do ajuste que a pessoa achou na busca e a traz para a vista, depois de a lista ser desenhada.
+    <#
+    Destaca a linha do ajuste que a pessoa achou na busca (ou cuja chave abriu a tela de execução, na volta dela), a traz
+    para a vista e põe nela o foco do teclado: na chave, como na volta de uma chave que mudou na própria linha. Antes, o
+    foco ficava fora da lista, e o Tab recomeçava do alto da janela.
+    #>
     param ($Row)
 
     if ($null -eq $Row) { return }
@@ -6552,6 +6709,15 @@ function Set-GuiTweakFocus {
 
     Invoke-GuiDeferred -Action {
         try { if ($null -ne $script:FocusRow) { $script:FocusRow.BringIntoView() } } catch { }
+
+        try {
+            $parts = $(if ($null -ne $script:FocusRow) { $script:TweakRows[[string]$script:FocusRow.Tag] } else { $null })
+            if ($null -ne $parts -and $null -ne $parts.Toggle -and $parts.Toggle.IsEnabled) { [void]$parts.Toggle.Focus() }
+        }
+        catch {
+            Write-Verbose "Foco na chave: $($_.Exception.Message)"
+        }
+
         $script:FocusRow = $null
     }
 }
@@ -6563,6 +6729,7 @@ function Update-GuiTweaksList {
 
     if ($null -eq $navPage -or $navPage.Kind -ne "Tweaks") {
         $script:TweaksScrollBack = $null
+        $script:TweaksRefreshFocus = ""
         return
     }
 
@@ -6698,6 +6865,8 @@ function Update-GuiTweaksList {
 
             $script:TweaksScrollBack = $null
         }
+
+        Restore-GuiTweaksRefreshFocus
     }
 }
 
@@ -6743,6 +6912,7 @@ function Clear-GuiSearch {
     $script:SearchFirstCard = $null
     $script:SearchPanel = $null
     $script:SearchShownKey = ""
+    $script:SearchSuggestionsRow = $null
     $script:SearchEnterOpens = $false
     $script:SearchEnterPending = $false
     $script:SearchTimer.Stop()
@@ -6907,9 +7077,15 @@ function Show-GuiSearchResults {
     $script:SearchEnterOpens = Test-WinForgeSearchEnterOpens -Hit $script:SearchFirst
 
     $pageTitle.Text = (Get-WinForgeText 'Busca')
-    $pageSubtitle.Text = Get-WinForgeSearchSummary -Query $Query -Total $hits.Count -Shown $shown.Count -Partial:$partial -Corrected $corrected `
+    $summary = Get-WinForgeSearchSummary -Query $Query -Total $hits.Count -Shown $shown.Count -Partial:$partial -Corrected $corrected `
         -EnterSelects:(-not $script:SearchEnterOpens)
-    Send-GuiAnnouncement -Element $pageSubtitle
+
+    # O leitor de tela ouve o resumo quando ele muda: uma pausa na digitação que não muda nada (um espaço, um sinal) e a
+    # mesma busca refeita (o tema, a volta da tela de execução) não o repetem.
+    if ($summary -cne $pageSubtitle.Text) {
+        $pageSubtitle.Text = $summary
+        Send-GuiAnnouncement -Element $pageSubtitle
+    }
 
     # Mais uma letra que não muda a lista: os cartões na tela ficam como estão (só o resumo muda), sem refazer nada.
     $key = (@($shown | ForEach-Object { "$($_.Kind)|$($_.PageId)|$($_.Section)|$($_.Label)" }) -join "`n") + "`n$($script:ThemeName)|$($script:SearchEnterOpens)"
@@ -6922,6 +7098,7 @@ function Show-GuiSearchResults {
     $script:SearchPanel = $null
     $script:SearchShownKey = ""
     $script:SearchFirstCard = $null
+    $script:SearchSuggestionsRow = $null
     $contentPanel.Children.Clear()
 
     if (-not $Rerender) { $pageScroll.ScrollToTop() }
@@ -6961,7 +7138,8 @@ function Show-GuiSearchResults {
 }
 
 function Add-GuiSearchSuggestions {
-    # Nada encontrado: buscas que funcionam, do jeito que a pessoa diria, como botões que buscam na hora.
+    # Nada encontrado: buscas que funcionam, do jeito que a pessoa diria, como botões que buscam na hora. Pelo teclado, a
+    # seta para baixo na caixa vai até eles, e a seta para cima na fileira volta à caixa (como nos resultados).
     [void]$contentPanel.Children.Add((New-GuiText -Text (Get-WinForgeText 'Busque pelo que está acontecendo com o PC ou pelo nome do que procura. Por exemplo:') -Color $script:Theme.Muted))
 
     $row = New-Object System.Windows.Controls.WrapPanel
@@ -6971,9 +7149,7 @@ function Add-GuiSearchSuggestions {
         $button = New-GuiButton -Text $tip -Tag $tip
         $button.Margin = New-Object System.Windows.Thickness (0, 0, 8, 8)
         $button.Add_Click({
-            param ($sender, $eventArgs)
-
-            $searchBox.Text = [string]$sender.Tag
+            $searchBox.Text = [string]$this.Tag
             $searchBox.CaretIndex = $searchBox.Text.Length
             [void]$searchBox.Focus()
             Update-GuiSearch
@@ -6981,7 +7157,9 @@ function Add-GuiSearchSuggestions {
         [void]$row.Children.Add($button)
     }
 
+    $row.Add_PreviewKeyDown($script:SearchCardsKeyDown)
     [void]$contentPanel.Children.Add($row)
+    $script:SearchSuggestionsRow = $row
 }
 
 function Update-GuiSearch {
@@ -7405,12 +7583,16 @@ $searchBox.Add_PreviewKeyDown({
     }
 
     if ($eventArgs.Key -eq "Down" -and $runView.Visibility -ne "Visible") {
-        # Seta para baixo leva o foco ao primeiro cartão; dali as setas andam pelos resultados.
+        # Seta para baixo leva o foco ao primeiro cartão (sem resultado, à primeira busca sugerida); dali as setas andam
+        # pela lista.
         if ($script:SearchTimer.IsEnabled) { Update-GuiSearch }
 
-        if ($null -ne $script:SearchFirstCard) {
+        $target = $script:SearchFirstCard
+        if ($null -eq $target -and $null -ne $script:SearchSuggestionsRow) { $target = @($script:SearchSuggestionsRow.Children)[0] }
+
+        if ($null -ne $target) {
             $eventArgs.Handled = $true
-            [void]$script:SearchFirstCard.Focus()
+            [void]$target.Focus()
         }
     }
 })
@@ -7434,7 +7616,8 @@ $searchBox.Add_PreviewKeyUp({
     Invoke-GuiNavItem -Item (Get-WinForgeSearchCardItem -Hit $script:SearchFirst)
 })
 
-# Seta para cima num cartão da primeira linha dos resultados volta para a caixa de busca, com o cursor no fim do texto.
+# Seta para cima num cartão da primeira linha dos resultados (ou numa busca sugerida da primeira linha) volta para a caixa
+# de busca, com o cursor no fim do texto.
 $script:SearchCardsKeyDown = {
     param ($sender, $eventArgs)
 
@@ -7487,9 +7670,13 @@ $window.Add_PreviewKeyDown({
         "Refresh" {
             $eventArgs.Handled = $true
 
-            # No Início, a leitura do sistema refaz só os cartões (e ignora o pedido se já está lendo).
+            # No Início, a leitura do sistema refaz só os cartões (e ignora o pedido se já está lendo). Nas páginas de ajustes,
+            # o mesmo que Atualizar estado: a lista lida de novo, no mesmo ponto da página.
             $page = Get-GuiBasePage
-            if ($page -eq "home") { Request-GuiHomeRefresh } else { Show-GuiPage -Id $page }
+            $navPage = Get-WinForgeNavPage -Id $page
+            if ($page -eq "home") { Request-GuiHomeRefresh }
+            elseif ($null -ne $navPage -and $navPage.Kind -eq "Tweaks") { Request-GuiTweaksRefresh -Page $page }
+            else { Show-GuiPage -Id $page }
         }
         "LeaveSearch" {
             $eventArgs.Handled = $true
@@ -7689,9 +7876,9 @@ $script:HomeStampTimer.Add_Tick({
     try { Update-GuiHomeStampAge } catch { }
 })
 
-# O índice da busca (com o catálogo de ajustes) e o vocabulário da correção de digitação são montados uma vez, em 0,1 a
-# 0,6 s; montá-los aqui, um pouco depois de a janela aparecer (e do executor das ações, às 0,7 s), evita que a primeira
-# tecla digitada na busca espere por eles.
+# O índice da busca (com o catálogo de ajustes), o vocabulário da correção de digitação e a grafia das palavras corrigidas
+# são montados uma vez, em 0,1 a 0,6 s; montá-los aqui, um pouco depois de a janela aparecer (e do executor das ações, às
+# 0,7 s), evita que a primeira tecla digitada na busca espere por eles.
 $script:SearchWarmTimer = New-Object System.Windows.Threading.DispatcherTimer
 $script:SearchWarmTimer.Interval = [TimeSpan]::FromMilliseconds(1500)
 $script:SearchWarmTimer.Add_Tick({
@@ -7700,6 +7887,7 @@ $script:SearchWarmTimer.Add_Tick({
     try {
         [void](Get-WinForgeSearchIndex)
         [void](Get-WinForgeSearchVocabulary)
+        [void](Get-WinForgeSearchDisplayWord -Word "")
     }
     catch {
         Write-Verbose "Índice da busca: $($_.Exception.Message)"
@@ -7737,7 +7925,7 @@ $script:StartActionTimer.Add_Tick({
 
 function Test-GuiRequestFromOtherFolder {
     # O pedido veio de uma abertura de outra pasta do WinForge (outra identidade, Get-WinForgeAppId, que compara as pastas
-    # do mesmo jeito em qualquer caminho)? Um pedido sem ela (de uma versão anterior à R40) conta como desta pasta.
+    # do mesmo jeito em qualquer caminho)? Um pedido sem ela (de uma versão antiga) conta como desta pasta.
     param ([Parameter(Mandatory)]$Request)
 
     $app = [string]$Request.App

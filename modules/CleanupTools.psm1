@@ -1,4 +1,7 @@
-﻿# Ferramentas de limpeza que mexem em arquivos da pessoa: atalhos quebrados, arquivos duplicados, restos de programas
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Ferramentas de limpeza que mexem em arquivos da pessoa: atalhos quebrados, arquivos duplicados, restos de programas
 # removidos e o apagamento do espaço livre. Tudo o que é removido vai para a Lixeira (dá para voltar atrás por ela), nada
 # vem marcado quando o arquivo pode ser da pessoa, e cada remoção fica no Histórico de mudanças.
 
@@ -175,7 +178,12 @@ function Remove-WinForgeBrokenShortcuts {
             Write-WinForgeStatus -Type Success -Message (Get-WinForgeText '{0} para a Lixeira.' "$(Format-WinForgeCount -Count $removed.Count -One (Get-WinForgeText 'atalho foi') -Many (Get-WinForgeText 'atalhos foram'))")
         }
 
-        if ($failed.Count -eq 0) { $final = New-WinForgeResult -Kind Ok -Detail (Format-WinForgeCount -Count $removed.Count -One (Get-WinForgeText 'atalho removido') -Many (Get-WinForgeText 'atalhos removidos')) -Title $title }
+        if ($failed.Count -eq 0) {
+            # A faixa diz onde eles estão e como devolver um, como as outras ações que mandam para a Lixeira (antes, "Tudo
+            # certo" e "1 atalho removido"). Sem o botão de esvaziá-la: atalhos não ocupam espaço que valha a pena.
+            $final = New-WinForgeResult -Kind Ok -Detail (Format-WinForgeCount -Count $removed.Count -One (Get-WinForgeText 'atalho removido') -Many (Get-WinForgeText 'atalhos removidos')) -Title $title
+            [void](Set-WinForgeResultView -Result $final -Headline (Get-WinForgeText '{0} na Lixeira' "$(Format-WinForgeCount -Count $removed.Count -One (Get-WinForgeText 'atalho') -Many (Get-WinForgeText 'atalhos'))") -Note (Get-WinForgeText 'Para devolver um atalho, abra a Lixeira e use Restaurar.'))
+        }
         elseif ($removed.Count -eq 0) { $final = New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'nenhum atalho foi removido: {0}' "$(Join-WinForgeList -Items $failed)") -Title $title }
         else { $final = New-WinForgeResult -Kind Warning -Detail (Get-WinForgeText '{0} de {1} não foram removidos: {2}' "$($failed.Count)" "$($chosen.Count)" "$(Join-WinForgeList -Items $failed)") -Title $title }
     }
@@ -418,14 +426,8 @@ function Test-WinForgeDuplicateFolderSafe {
         [string]$Path
     )
 
-    if (-not (Test-WinForgeCleanupTargetSafe -Path $Path)) {
+    if (-not (Test-WinForgeCleanupTargetSafe -Path $Path) -or (Test-WinForgeSystemDataPath -Path $Path)) {
         return $false
-    }
-
-    foreach ($protected in @($env:WINDIR, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432, $env:ProgramData, $env:LOCALAPPDATA, $env:APPDATA)) {
-        if ((Get-WinForgePathRelation -Path $Path -Other $protected) -ne "None") {
-            return $false
-        }
     }
 
     $names = @(Get-WinForgeProgramFolderNames)
@@ -633,7 +635,8 @@ function Find-WinForgeDuplicateFiles {
             return
         }
 
-        $freed = [int64]0
+        # O tamanho do que foi para a Lixeira: o espaço só volta quando ela for esvaziada.
+        $recycled = [int64]0
         $moved = 0
         $failed = @()
 
@@ -660,7 +663,7 @@ function Find-WinForgeDuplicateFiles {
                     if (Test-WinForgeItemInUse -Path $entry.Path) { throw (Get-WinForgeText 'está aberto em outro programa; feche-o e tente de novo') }
 
                     Move-WinForgeItemToRecycleBin -Path $entry.Path -SizeBytes ([int64]$entry.Size)
-                    $freed += [int64]$entry.Size
+                    $recycled += [int64]$entry.Size
                     $moved++
                 }
                 catch {
@@ -677,19 +680,21 @@ function Find-WinForgeDuplicateFiles {
         }
 
         if ($moved -gt 0) {
-            Write-WinForgeStatus -Type Success -Message (Get-WinForgeText '{0} para a Lixeira ({1}). O espaço só volta ao esvaziar a Lixeira (Limpeza > Esvaziar a Lixeira).' "$(Format-WinForgeCount -Count $moved -One (Get-WinForgeText 'cópia foi') -Many (Get-WinForgeText 'cópias foram'))" "$(Format-WinForgeBytes -Bytes $freed)")
+            Write-WinForgeStatus -Type Success -Message (Get-WinForgeText '{0} para a Lixeira ({1}). O espaço só volta ao esvaziar a Lixeira (Limpeza > Esvaziar a Lixeira).' "$(Format-WinForgeCount -Count $moved -One (Get-WinForgeText 'cópia foi') -Many (Get-WinForgeText 'cópias foram'))" "$(Format-WinForgeBytes -Bytes $recycled)")
         }
 
-        $data = @{ FreedBytes = $freed }
+        # Mandar para a Lixeira não libera espaço no disco (como nos Downloads): FreedBytes é o que voltou ao disco, e quem
+        # soma o que as ações liberaram não conta duas vezes o que sair depois, ao esvaziar a Lixeira.
+        $data = @{ FreedBytes = [int64]0 }
 
         if ($failed.Count -eq 0) {
             $final = New-WinForgeResult -Kind Ok -Detail (Get-WinForgeText '{0} para a Lixeira' "$(Format-WinForgeCount -Count $moved -One (Get-WinForgeText 'cópia enviada') -Many (Get-WinForgeText 'cópias enviadas'))") -Title $title -Data $data
-            [void](Set-WinForgeRecycleBinNext -Result $final -Count $moved -Bytes $freed -One (Get-WinForgeText 'cópia') -Many (Get-WinForgeText 'cópias'))
+            [void](Set-WinForgeRecycleBinNext -Result $final -Count $moved -Bytes $recycled -One (Get-WinForgeText 'cópia') -Many (Get-WinForgeText 'cópias'))
         }
         elseif ($moved -eq 0) { $final = New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'nenhuma cópia foi para a Lixeira') -Title $title }
         else {
             $final = New-WinForgeResult -Kind Warning -Detail (Get-WinForgeText '{0} de {1} não foram para a Lixeira' "$($failed.Count)" "$($chosen.Count)") -Title $title -Data $data
-            [void](Set-WinForgeRecycleBinNext -Result $final -Count $moved -Bytes $freed)
+            [void](Set-WinForgeRecycleBinNext -Result $final -Count $moved -Bytes $recycled)
         }
     }
     catch {
@@ -1143,14 +1148,34 @@ function Get-WinForgeCipherLeftoverPath {
 }
 
 
+function Test-WinForgeCipherLeftoverOwned {
+    <#
+    Se a pasta EFSTMPWP é a que o cipher /w criou: uma pasta de verdade (e não um atalho de pasta), de uma conta de
+    confiança (o cipher roda como Administrador). Ela fica na raiz da unidade, onde qualquer conta do PC cria pastas: uma
+    EFSTMPWP de outra conta não é do cipher, e apagar o que está dentro dela como Administrador seria apagar pelo caminho
+    que ela controla (Test-WinForgeSharedFolder). O atalho é conferido antes e depois da leitura da dona.
+    #>
+    param ([Parameter(Mandatory)][string]$Path)
+
+    $isFolder = {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+        return ($null -ne $item -and $item.PSIsContainer -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0)
+    }
+
+    return ((& $isFolder) -and (Test-WinForgeTrustedOwner -Path $Path) -and (& $isFolder))
+}
+
+
 function Remove-WinForgeCipherLeftover {
     <#
     Apaga a pasta EFSTMPWP que um cipher /w interrompido (botão Parar, erro) deixa na unidade: os arquivos dela ocupam o
-    espaço livre inteiro e só o cipher, se terminasse, os tiraria. Devolve $true quando a pasta não existe mais.
+    espaço livre inteiro e só o cipher, se terminasse, os tiraria. Só a do cipher (Test-WinForgeCipherLeftoverOwned): a
+    de outra conta fica. Devolve $true quando a pasta não existe mais.
     #>
     param ([Parameter(Mandatory)][string]$Path)
 
     if (-not (Test-Path -LiteralPath $Path)) { return $true }
+    if (-not (Test-WinForgeCipherLeftoverOwned -Path $Path)) { return $false }
 
     try {
         Remove-WinForgeItem -Path $Path
@@ -1208,7 +1233,16 @@ function Clear-WinForgeFreeSpace {
             return
         }
 
-        $drives = @(Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DriveType=3" -OperationTimeoutSec 15 -ErrorAction Stop | Where-Object { $_.DeviceID } | Sort-Object -Property DeviceID)
+        $listed = @(Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DriveType=3" -OperationTimeoutSec 15 -ErrorAction Stop | Where-Object { $_.DeviceID } | Sort-Object -Property DeviceID)
+
+        # Sem o tamanho e o espaço livre, a unidade não pode ser lida agora (bloqueada pelo BitLocker, sem formatação): o
+        # cipher falharia nela, e a escolha dizia "0 B livres de 0 B".
+        $drives = @($listed | Where-Object { $null -ne $_.Size -and $null -ne $_.FreeSpace -and [uint64]$_.Size -gt 0 })
+        $unreadable = $listed.Count - $drives.Count
+
+        if ($unreadable -gt 0) {
+            Write-WinForgeStatus -Type Info -Message (Get-WinForgeText '{0}: o Windows não informa o tamanho (uma unidade bloqueada pelo BitLocker ou sem formatação, por exemplo).' "$(Format-WinForgeCount -Count $unreadable -One (Get-WinForgeText 'unidade ficou de fora') -Many (Get-WinForgeText 'unidades ficaram de fora'))")
+        }
 
         if ($drives.Count -eq 0) {
             Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Nenhuma unidade local foi encontrada.')
@@ -1219,6 +1253,12 @@ function Clear-WinForgeFreeSpace {
         # Uma gravação anterior interrompida deixa a pasta EFSTMPWP enchendo o disco: oferece tirá-la antes de tudo. Não
         # é apagada sem perguntar: pode ser de um cipher que a pessoa está rodando agora em outra janela.
         foreach ($leftover in @($drives | ForEach-Object { Get-WinForgeCipherLeftoverPath -Drive ([string]$_.DeviceID) } | Where-Object { Test-Path -LiteralPath $_ -PathType Container })) {
+            if (-not (Test-WinForgeCipherLeftoverOwned -Path $leftover)) {
+                Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'A pasta {0} é de outra conta do PC, e não de uma gravação do espaço livre: ficou como está.' "$leftover")
+                Write-Host ""
+                continue
+            }
+
             $leftoverSize = [int64](Get-WinForgePathStats -Path $leftover).Size
 
             Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Uma gravação do espaço livre que não terminou deixou a pasta {0} ocupando {1}.' "$leftover" "$(Format-WinForgeBytes -Bytes $leftoverSize -ZeroText '0 B')")

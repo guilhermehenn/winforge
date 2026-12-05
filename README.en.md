@@ -74,7 +74,7 @@ And also:
 
 ## Update and uninstall
 
-- **Update:** **About WinForge > Check for a new version** downloads the new version, checks its SHA-256 and installs it with one click; WinForge closes and opens again already updated. If something fails midway, the previous files come back. With the tray monitor on, WinForge tells you when a new version is out. This works from 4.0 on: from an earlier version, install 4.0 with **WinForge-Setup.cmd**.
+- **Update:** **About WinForge > Check for a new version** downloads the new version, checks its SHA-256 and installs it with one click; WinForge closes and opens again already updated. If something fails midway, the previous files come back. With the tray monitor on, WinForge tells you when a new version is out. This works from 4.0 on: from an earlier version, install the new version with **WinForge-Setup.cmd**.
 - **Uninstall:** from **Settings > Apps**, or by opening **WinForge-Setup.cmd** in the installed folder. It asks whether to also delete the data in `%LOCALAPPDATA%\WinForge`. Windows tweaks stay as they are: to go back, first use **Windows tweaks > Undo WinForge tweaks**.
 
 ## Command line
@@ -136,11 +136,11 @@ Have a question? Ask in [Discussions](https://github.com/guilhermehenn/winforge/
 
 ## For developers
 
-- [Technical documentation (in Portuguese)](https://github.com/guilhermehenn/winforge/blob/main/docs/documentacao-tecnica-4.0.md): how WinForge is built, where everything is and how to change the code. Newcomers start with "Comece por aqui" (start here).
+- [Technical documentation (in Portuguese)](https://github.com/guilhermehenn/winforge/blob/main/docs/documentacao-tecnica.md): how WinForge is built, where everything is and how to change the code. Newcomers start with "Comece por aqui" (start here).
 - [Documentation index (in Portuguese)](https://github.com/guilhermehenn/winforge/blob/main/docs/README.md): the feature map and the technical documentation.
-- `modules/`: the features; `gui/`: the window; `lang/`: the translations (gettext); `tools/`: signing, the release zip and translations.
+- `modules/`: the features; `gui/`: the window; `lang/`: the translations (gettext); `tools/`: signing, the release zip, translations and the Brand Kit; `brand/`: the brand.
 - [What changed in each version (in Portuguese)](CHANGELOG.md) and the [detailed guide for build 3.69](https://github.com/guilhermehenn/winforge/blob/v3.69.0/README.md) (archived, in Portuguese).
 
 ## License
 
-[GNU GPLv3](LICENSE) · © 2026 [Guilherme Henn](https://github.com/guilhermehenn), who maintains WinForge.
+[GNU GPL version 3 only](LICENSE) · © 2026 [Guilherme Henn](https://github.com/guilhermehenn), who maintains WinForge.

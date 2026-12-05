@@ -1,4 +1,7 @@
-﻿# Console: cabeçalhos, mensagens padronizadas e perguntas.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Console: cabeçalhos, mensagens padronizadas e perguntas.
 # Na interface gráfica as perguntas viram botões e listas de marcação; no console, o texto de sempre.
 
 # Respostas inválidas seguidas que uma pergunta do console aceita antes de desistir. Com a entrada redirecionada (um

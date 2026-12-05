@@ -1,4 +1,8 @@
-﻿#requires -Version 5.1
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+#requires -Version 5.1
+
 <#
 .SYNOPSIS
     Instala, atualiza ou desinstala o WinForge.
@@ -19,6 +23,11 @@
 
 .PARAMETER Target
     A pasta do WinForge. Ao instalar, o padrão é a pasta já instalada ou, sem ela, Arquivos de Programas\WinForge.
+
+.PARAMETER StageUpdate
+    Uso interno (Verificar nova versão, com o WinForge instalado aberto sem Administrador): rodado como Administrador a
+    partir da pasta instalada, lê o zip -ZipPath, confere o -Sha256, extrai numa pasta que só o Administrador altera e
+    abre o WinForge.Setup.ps1 da versão nova com -Update. -Version é a versão publicada, para a mensagem se algo falhar.
 #>
 [CmdletBinding()]
 param (
@@ -35,7 +44,17 @@ param (
 
     [switch]$Relaunched,
 
-    [switch]$FromTemp
+    [switch]$FromTemp,
+
+    [switch]$StageUpdate,
+
+    [string]$ZipPath = "",
+
+    [string]$Sha256 = "",
+
+    [string]$PackageRoot = "WinForge",
+
+    [string]$Version = ""
 )
 
 $ErrorActionPreference = "Continue"
@@ -95,7 +114,9 @@ function Invoke-WinForgeSetupUpdateFallback {
         $folder = Join-Path $data "update"
         if (-not (Test-Path -LiteralPath $folder)) { [void](New-Item -ItemType Directory -Path $folder -Force -ErrorAction Stop) }
 
-        $document = [ordered]@{ From = (& $readBuild $Target); To = (& $readBuild $PSScriptRoot); Ok = $false; Error = $reason; RollbackFailed = $false; At = (Get-Date).ToString("o", [System.Globalization.CultureInfo]::InvariantCulture) }
+        # Na preparação (-StageUpdate), este instalador é o da versão de agora: a versão nova é a publicada.
+        $to = $(if ($StageUpdate) { $Version } else { & $readBuild $PSScriptRoot })
+        $document = [ordered]@{ From = (& $readBuild $Target); To = $to; Ok = $false; Error = $reason; RollbackFailed = $false; BackupFolder = ""; At = (Get-Date).ToString("o", [System.Globalization.CultureInfo]::InvariantCulture) }
         [System.IO.File]::WriteAllText((Join-Path $folder "result.json"), (ConvertTo-Json -InputObject $document), (New-Object System.Text.UTF8Encoding($true)))
     }
     catch {
@@ -136,8 +157,8 @@ try {
     }
 }
 catch {
-    # Na atualização, sem janela: o WinForge de antes abre de novo, com o motivo.
-    if ($Update) {
+    # Na atualização e na preparação dela, sem janela: o WinForge de antes abre de novo, com o motivo.
+    if ($Update -or $StageUpdate) {
         Invoke-WinForgeSetupUpdateFallback
         exit 1
     }
@@ -159,6 +180,67 @@ catch {
 }
 
 Set-WinForgeConsoleEncoding
+
+
+# --- Preparar a atualização (como Administrador, pelo WinForge.Setup.ps1 já instalado) -------------------
+if ($StageUpdate) {
+    [void](Start-WinForgeLogging)
+
+    $installed = Get-WinForgeFullPath -Path $PSScriptRoot
+
+    try {
+        if (-not (Test-WinForgeAdministrator)) { throw (Get-WinForgeText 'preparar a versão nova pede o Administrador') }
+
+        # Este processo é de Administrador: o que vai para a linha de comando da versão nova é conferido antes. A pasta
+        # atualizada é sempre a deste instalador.
+        if ($WaitProcessId -notmatch '^[0-9]+(,[0-9]+)*$' -or $Sha256 -notmatch '^[0-9a-fA-F]{64}$' -or
+            $Version -notmatch '^([0-9]+(\.[0-9]+){0,3})?$' -or [string]::IsNullOrWhiteSpace($ZipPath) -or
+            $Reopen -notin @("Gui", "Console") -or -not (Test-WinForgeSamePath -Path $Target -Other $installed)) {
+            throw (Get-WinForgeText 'os dados da atualização vieram incompletos')
+        }
+
+        $staged = New-WinForgeProtectedUpdateSource -ZipPath $ZipPath -Sha256 $Sha256 -CurrentRoot $installed -PackageRoot $PackageRoot
+
+        try {
+            $setup = Join-Path $staged "WinForge.Setup.ps1"
+
+            if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw (Get-WinForgeText 'a versão nova não tem o instalador (WinForge.Setup.ps1)') }
+
+            $arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File $(ConvertTo-WinForgeCommandLineArgument -Value $setup) -Update -Target $(ConvertTo-WinForgeCommandLineArgument -Value $installed) -WaitProcessId $WaitProcessId -Reopen $Reopen"
+            Start-Process -FilePath (Get-WinForgePowerShellPath) -ArgumentList $arguments -WindowStyle Hidden -WorkingDirectory (Get-WinForgeProgramFilesFolders).Native -ErrorAction Stop
+        }
+        catch {
+            # Nada começou: a pasta preparada sai na hora.
+            Remove-WinForgeProtectedUpdateFolders
+            throw
+        }
+    }
+    catch {
+        # Nada foi trocado: espera o WinForge fechar, grava o motivo para ele mostrar ao abrir e abre de novo a versão de
+        # agora. Se nem isso der, o caminho de sempre.
+        $reason = ([string]$_.Exception.Message).TrimEnd('.')
+        Write-Verbose "Preparar a atualização: $reason"
+
+        try {
+            $ids = @($WaitProcessId -split ',' | ForEach-Object { $number = 0; if ([int]::TryParse(([string]$_).Trim(), [ref]$number) -and $number -gt 0) { $number } })
+            [void](Wait-WinForgeProcessExit -ProcessId $ids)
+            Save-WinForgeUpdateResult -From (Get-WinForgePackageBuild -Root $installed) -To $Version -Ok $false -ErrorText $reason
+            if ($Reopen) { Open-WinForgeCopy -Root $installed -Kind $Reopen -Page "app" }
+        }
+        catch {
+            Write-Verbose "Resultado: $($_.Exception.Message)"
+            Stop-WinForgeLogging
+            Invoke-WinForgeSetupUpdateFallback -Cause Error
+            exit 1
+        }
+
+        Stop-WinForgeLogging
+        exit 1
+    }
+
+    Stop-WinForgeLogging
+    exit 0
+}
 
 
 # --- Atualização (sem janela) ----------------------------------------------------------------------------
@@ -434,8 +516,9 @@ function Invoke-WinForgeSetupInstall {
 
     if (Confirm-WinForgeAction -Message (Get-WinForgeText 'Abrir o WinForge agora?') -DefaultKey S) {
         # Pelo Explorador, o WinForge abre na sessão da pessoa (e pede o Administrador ele mesmo), e não herda a elevação
-        # deste instalador, que pode ser de outra conta.
-        try { Start-Process -FilePath "explorer.exe" -ArgumentList "`"$(Join-Path $Root 'WinForge.cmd')`"" -ErrorAction Stop } catch { Open-WinForgeCopy -Root $Root -Kind Gui }
+        # deste instalador, que pode ser de outra conta. O da pasta do Windows, pelo caminho completo: só o nome seria
+        # procurado também na pasta de trabalho deste processo elevado.
+        try { Start-Process -FilePath (Join-Path (Get-WinForgeWindowsFolder) "explorer.exe") -ArgumentList "`"$(Join-Path $Root 'WinForge.cmd')`"" -ErrorAction Stop } catch { Open-WinForgeCopy -Root $Root -Kind Gui }
         return -1
     }
 
@@ -453,9 +536,11 @@ try {
     if ($Uninstall) {
         $root = $(if ($Target) { Get-WinForgeFullPath -Path $Target } elseif ($null -ne $registration) { $registration.Location } else { $source })
 
-        # O Setup da pasta instalada não apaga a própria pasta enquanto roda dela: uma cópia na pasta temporária continua.
+        # O Setup da pasta instalada não apaga a própria pasta enquanto roda dela: uma cópia numa pasta temporária continua.
+        # A cópia roda como Administrador sem o aviso do Windows: fica numa pasta que só os Administradores abrem
+        # (New-WinForgePrivateFolder), e não na Temp da conta, onde qualquer programa dela trocaria os arquivos antes.
         if (-not $FromTemp -and (Test-WinForgePathInside -Path $source -Folder $root)) {
-            $temp = Join-Path ([System.IO.Path]::GetTempPath()) ("WinForge-uninstall-{0}" -f [guid]::NewGuid().ToString("N"))
+            $temp = New-WinForgePrivateFolder -Prefix "WinForge-uninstall"
 
             foreach ($relative in @(Get-WinForgePackageFiles -Root $source)) { Copy-WinForgeFile -From (Join-Path $source $relative) -To (Join-Path $temp $relative) }
 
@@ -468,7 +553,7 @@ try {
         $exitCode = Invoke-WinForgeSetupUninstall -Root $root
     }
     else {
-        $root = $(if ($Target) { Get-WinForgeFullPath -Path $Target } elseif ($null -ne $registration -and (Test-WinForgePackageFolder -Root $registration.Location)) { $registration.Location } else { Join-Path $env:ProgramFiles "WinForge" })
+        $root = $(if ($Target) { Get-WinForgeFullPath -Path $Target } elseif ($null -ne $registration -and (Test-WinForgePackageFolder -Root $registration.Location)) { $registration.Location } else { Join-Path (Get-WinForgeProgramFilesFolders).Native "WinForge" })
 
         if (Test-WinForgeSamePath -Path $source -Other $root) {
             # Aberto da pasta instalada: não há o que copiar; a única coisa a fazer daqui é desinstalar.
@@ -496,15 +581,9 @@ catch {
 
 Stop-WinForgeLogging
 
-# A cópia da pasta temporária que desinstalou sai depois que este processo fechar.
-if ($FromTemp -and $source -like "$([System.IO.Path]::GetTempPath().TrimEnd('\'))*") {
-    try {
-        Start-Process -FilePath "cmd.exe" -ArgumentList "/c timeout /t 3 /nobreak >nul & rmdir /s /q `"$source`"" -WindowStyle Hidden -ErrorAction Stop
-    }
-    catch {
-        Write-Verbose "Pasta temporária: $($_.Exception.Message)"
-    }
-}
+# A cópia que desinstalou (C:\Windows\Temp\WinForge-uninstall-...) sai depois que esta janela fechar, com a tecla ou
+# no X. Só ela: Start-WinForgeUninstallCopyCleanup confere a pasta antes.
+if ($FromTemp) { [void](Start-WinForgeUninstallCopyCleanup -Path $source) }
 
 # -1: o WinForge foi aberto; a janela do instalador fecha sem esperar.
 if ($exitCode -ne -1) { Wait-WinForgeSetupKey }

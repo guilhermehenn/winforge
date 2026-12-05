@@ -13,9 +13,9 @@
 
 Pull requests são bem-vindos. Para uma mudança grande, abra uma issue antes, para combinarmos o caminho.
 
-Antes de mandar um pull request, siga a seção "Antes de mandar uma mudança" da [documentação técnica](https://github.com/guilhermehenn/winforge/blob/main/docs/documentacao-tecnica-4.0.md#54-antes-de-mandar-uma-mudança): o código roda no Windows PowerShell 5.1, os scripts ficam em UTF-8 com BOM e CRLF, e os textos novos são traduzidos para inglês e espanhol.
+Antes de mandar um pull request, siga a seção "Antes de mandar uma mudança" da [documentação técnica](https://github.com/guilhermehenn/winforge/blob/main/docs/documentacao-tecnica.md#54-antes-de-mandar-uma-mudança): o código roda no Windows PowerShell 5.1, os scripts ficam em UTF-8 com BOM e CRLF, e os textos novos são traduzidos para inglês e espanhol.
 
-Ao contribuir, você concorda que sua contribuição seja distribuída sob a licença GNU GPLv3 do projeto.
+Ao contribuir, você concorda que sua contribuição seja distribuída sob a licença do projeto, a GNU GPL, versão 3 somente.
 
 ## English
 
@@ -28,4 +28,4 @@ Pull requests are welcome. For a large change, open an issue first so we can agr
 
 Before sending a pull request, follow "Antes de mandar uma mudança" in the technical documentation (in Portuguese): code must run on Windows PowerShell 5.1, scripts are UTF-8 with BOM and CRLF, and new UI text is translated into English and Spanish.
 
-By contributing, you agree that your contribution is distributed under the project's GNU GPLv3 license.
+By contributing, you agree that your contribution is distributed under the project's license, GNU GPL version 3 only.

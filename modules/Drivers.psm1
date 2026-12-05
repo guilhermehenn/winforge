@@ -1,4 +1,7 @@
-﻿# Drivers: procurar e instalar pelo Windows Update, aqui mesmo, e indicar a ferramenta oficial do fabricante.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Drivers: procurar e instalar pelo Windows Update, aqui mesmo, e indicar a ferramenta oficial do fabricante.
 #
 # O Windows Update é a fonte mais segura de drivers: os fabricantes publicam ali os drivers testados para o Windows. Os
 # recomendados vêm marcados; os opcionais (que o Windows só mostra na página de atualizações opcionais) vêm desmarcados,
@@ -130,14 +133,14 @@ function Install-WinForgeDriverUpdates {
 
         Write-WinForgeFirmwareWarning -Updates $chosen
 
-        $pendingBytes = [int64]0
-        foreach ($driver in @($chosen | Where-Object { -not $_.Downloaded })) { $pendingBytes += [int64]$driver.Size }
-        if (@($chosen | Where-Object { -not $_.Downloaded }).Count -gt 0) { Write-WinForgeMeteredWarning -Bytes $pendingBytes }
+        $download = Measure-WinForgeUpdateDownload -Updates $chosen
+        if ($download.Metered) { Write-WinForgeMeteredWarning -Bytes $download.Bytes }
 
-        # Com um firmware (BIOS) na escolha, o padrão é Não: um Enter a mais não manda gravar a BIOS.
+        # Com um firmware (BIOS) na escolha, o padrão é Não: um Enter a mais não manda gravar a BIOS. Numa conexão limitada,
+        # também: um Enter a mais não gasta a franquia.
         $hasFirmware = (@($chosen | Where-Object { Test-WinForgeFirmwareUpdate -Update $_ }).Count -gt 0)
 
-        if (-not (Confirm-WinForgeAction -Message $question -DefaultKey $(if ($hasFirmware) { "N" } else { "S" }) -YesLabel (Get-WinForgeText 'Instalar') -NoLabel (Get-WinForgeText 'Cancelar'))) {
+        if (-not (Confirm-WinForgeAction -Message $question -DefaultKey $(if ($hasFirmware -or $download.Metered) { "N" } else { "S" }) -YesLabel (Get-WinForgeText 'Instalar') -NoLabel (Get-WinForgeText 'Cancelar'))) {
             Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Operação cancelada.')
             Exit-WinForgeAction -Result (New-WinForgeResult -Kind Skipped -Detail (Get-WinForgeText 'cancelado pelo usuário') -Title $title)
             return
@@ -345,7 +348,7 @@ function Show-WinForgeVendorTools {
         # A faixa de quando o Windows não respondeu: a lista (ou a falta dela) pode não valer para este PC.
         $unreadView = {
             param ($Result)
-            Set-WinForgeResultView -Result $Result -Headline (Get-WinForgeText 'A indicação pode estar incompleta') -Note "$($unreadText.Substring(0, 1).ToUpper())$($unreadText.Substring(1))."
+            Set-WinForgeResultView -Result $Result -Headline (Get-WinForgeText 'A indicação pode estar incompleta') -Note "$(ConvertTo-WinForgeHeadline -Text $unreadText)."
         }
 
         $modelText = Get-WinForgeHardwareModelText -Hardware $hardware

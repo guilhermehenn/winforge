@@ -1,4 +1,7 @@
-﻿# Lista dos módulos do WinForge. Os pontos de entrada (WinForge.Console.ps1 e WinForge.Gui.ps1) e as
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Lista dos módulos do WinForge. Os pontos de entrada (WinForge.Console.ps1 e WinForge.Gui.ps1) e as
 # ações que rodam dentro da janela leem este arquivo; assim a lista existe em um lugar só.
 #
 #   Common  - tudo o que as ações usam (importado em todos os contextos)

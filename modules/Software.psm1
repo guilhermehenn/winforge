@@ -1,4 +1,7 @@
-﻿# Programas: instalação, atualização e remoção pelo winget.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Programas: instalação, atualização e remoção pelo winget.
 # O winget só é consultado quando uma ação precisa dele (e a lista de pacotes é atualizada uma vez por sessão).
 
 $script:WinForgeWingetReady = $false
@@ -103,17 +106,19 @@ function Initialize-WinForgeWinget {
         return $true
     }
 
-    # O andamento vai para a barra de progresso; só um problema vira mensagem.
+    # O andamento vai para a barra de progresso; só um problema vira mensagem. A atualização da lista tem o prazo dela
+    # ($script:WinForgeWingetSourceTimeoutSec): sem resposta, a consulta segue com a lista guardada, como numa falha.
     Write-Progress -Activity (Get-WinForgeText 'Preparando o winget') -Status (Get-WinForgeText 'atualizando a lista de pacotes')
 
     try {
-        $source = Invoke-WinForgeCapture -FilePath "winget" -Arguments @("source", "update", "--name", "winget", "--disable-interactivity")
+        $source = Receive-WinForgeWingetRead -Task (Start-WinForgeWingetRead -Arguments @("source", "update", "--name", "winget", "--disable-interactivity")) -TimeoutSeconds $script:WinForgeWingetSourceTimeoutSec
     }
     finally {
         Write-Progress -Activity (Get-WinForgeText 'Preparando o winget') -Completed
     }
 
-    if ($source.ExitCode -ne 0) {
+    if ($null -eq $source.Run -or $source.Run.ExitCode -ne 0) {
+        if ($source.Problem) { Write-Verbose "Lista de pacotes do winget: $($source.Problem)" }
         Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Não foi possível atualizar a lista de pacotes do winget; a consulta usa a lista guardada neste PC.')
     }
 
@@ -759,11 +764,18 @@ function Read-WinForgeWingetList {
     linhas guarda os IDs para as listas de instalar dizerem "já instalado" (Get-WinForgeInstalledWingetIds, por 2 minutos):
     Listar programas instalados e Desinstalar programas, que leem a lista inteira, deixam a leitura pronta para Buscar e
     instalar e Instalar programas essenciais logo depois, que não leem de novo. -Echo: a tabela vai também para os
-    detalhes técnicos. Lança o erro quando o winget nem roda.
+    detalhes técnicos. A consulta roda em segundo plano, com o prazo das consultas (Start-WinForgeWingetRead): sem
+    resposta nele, ou quando o winget nem roda, lança o erro com o motivo ("o Instalador de Aplicativo não respondeu em
+    120 segundos").
     #>
     param ([switch]$Echo)
 
-    $listing = Invoke-WinForgeCapture -FilePath "winget" -Arguments @("list", "--accept-source-agreements") -Echo:$Echo
+    $received = Receive-WinForgeWingetRead -Task (Start-WinForgeWingetRead -Arguments @("list", "--accept-source-agreements"))
+
+    if ($null -eq $received.Run) { throw $received.Problem }
+
+    $listing = $received.Run
+    if ($Echo) { Write-WinForgeWingetEcho -Lines @($listing.Lines) }
     $rows = @(ConvertFrom-WinForgeWingetTable -Lines $listing.Lines)
 
     if ($rows.Count -gt 0) {
@@ -1381,48 +1393,90 @@ function Write-WinForgeWingetUpgradeList {
 }
 
 
-# Quanto a consulta do "winget upgrade" em segundo plano (Start-WinForgeWingetUpgradeRead) pode levar, contado do começo
-# dela. A primeira do dia atualiza a lista de programas da fonte e, com a rede lenta, demora; sem resposta até lá (um
-# proxy que segura a conexão, a fonte travada, uma pergunta do winget esperando resposta), quem esperava segue sem ela,
-# em vez de ficar parado.
+# Quanto uma consulta do winget em segundo plano (Start-WinForgeWingetRead) pode levar, contada do começo dela. A primeira
+# do dia atualiza a lista de programas da fonte e, com a rede lenta, demora; sem resposta até lá (um proxy que segura a
+# conexão, a fonte travada, uma pergunta do winget esperando resposta), quem esperava segue sem ela, em vez de ficar
+# parado.
 $script:WinForgeWingetReadTimeoutSec = 120
+
+# Quanto a atualização da lista de pacotes da fonte (Initialize-WinForgeWinget) pode levar: é um download, que numa rede
+# lenta demora mais que uma consulta. Sem resposta até lá, as telas seguem com a lista guardada neste PC.
+$script:WinForgeWingetSourceTimeoutSec = 300
+
+
+function Start-WinForgeWingetRead {
+    <#
+    Começa em segundo plano uma consulta do winget, que não instala nem muda programas (a lista de instalados, a busca,
+    a lista de versões novas, a dos programas marcados, a atualização da lista de pacotes da fonte, a lista do backup),
+    sem esperar por ela, e devolve a tarefa;
+    Receive-WinForgeWingetRead a recebe, com prazo. O segundo plano é o que dá o prazo: a consulta depende da rede e da
+    fonte, e o winget sem resposta deixaria a tela parada. Sem o winget, $null.
+    #>
+    param ([Parameter(Mandatory)][string[]]$Arguments)
+
+    if (-not (Test-WinForgeWinget)) { return $null }
+
+    return (Start-WinForgeInBackground -ScriptBlock {
+            param ($arguments)
+
+            $lines = New-Object System.Collections.Generic.List[string]
+            $global:LASTEXITCODE = 0
+
+            & winget @arguments 2>&1 | ForEach-Object { $lines.Add((([string]$_) -replace "`0", "")) }
+
+            [PSCustomObject]@{ ExitCode = $LASTEXITCODE; Lines = @($lines); Text = ($lines -join "`n") }
+        } -ArgumentList @(, [string[]]$Arguments))
+}
 
 
 function Start-WinForgeWingetUpgradeRead {
     <#
-    Começa em segundo plano a consulta dos programas com versão nova, sem esperar por ela: ela depende da rede e é
-    demorada, e quem a pede faz outra coisa enquanto isso (o Verificar o PC lê o resto do PC; o Otimizar espera a pessoa
-    nas telas do começo). É a consulta da tela Atualizar programas ("winget upgrade", que só lista, com o contrato da
-    fonte aceito). Receive-WinForgeWingetUpgradeRead recebe a resposta, com prazo. Sem o winget, $null.
+    A consulta dos programas com versão nova ("winget upgrade", que só lista, com o contrato da fonte aceito), em segundo
+    plano (Start-WinForgeWingetRead). Quem a pede faz outra coisa enquanto isso (o Verificar o PC lê o resto do PC; o
+    Otimizar espera a pessoa nas telas do começo) ou a recebe logo (Atualizar programas, Manter programas na versão
+    atual). Sem o winget, $null.
     #>
-    if (-not (Test-WinForgeWinget)) { return $null }
-
-    return (Start-WinForgeInBackground -ScriptBlock {
-            $lines = New-Object System.Collections.Generic.List[string]
-            $global:LASTEXITCODE = 0
-
-            & winget upgrade --accept-source-agreements 2>&1 | ForEach-Object { $lines.Add((([string]$_) -replace "`0", "")) }
-
-            [PSCustomObject]@{ ExitCode = $LASTEXITCODE; Lines = @($lines); Text = ($lines -join "`n") }
-        })
+    return (Start-WinForgeWingetRead -Arguments @("upgrade", "--accept-source-agreements"))
 }
 
 
-function Receive-WinForgeWingetUpgradeRead {
+function Receive-WinForgeWingetRead {
     <#
-    Espera a consulta de Start-WinForgeWingetUpgradeRead até o prazo ($script:WinForgeWingetReadTimeoutSec, contado do
-    começo dela) e devolve Upgrade (ExitCode, Lines e Text, como Invoke-WinForgeCapture; $null sem resposta), TimedOut,
-    Error e TimeoutSeconds. A espera continua interrompível pelo Parar; sem resposta no prazo, a consulta é largada e o
-    winget, encerrado. Sem a tarefa (o winget sumiu entre a conferência de quem chama e o começo da consulta), sem resposta.
+    Espera uma consulta de Start-WinForgeWingetRead até o prazo (TimeoutSeconds, contado do começo dela; o padrão é o das
+    consultas, $script:WinForgeWingetReadTimeoutSec) e devolve Run (ExitCode, Lines e Text, como Invoke-WinForgeCapture;
+    $null sem resposta), TimedOut, Error, TimeoutSeconds e Problem (o motivo, numa frase, quando não houve resposta; vazio
+    com ela). A espera continua interrompível pelo Parar; sem resposta no prazo, a consulta é largada e o winget,
+    encerrado. Sem a tarefa (o winget sumiu entre a conferência de quem chama e o começo da consulta), sem resposta.
     #>
-    param ([AllowNull()]$Task)
+    param (
+        [AllowNull()]$Task,
 
-    if ($null -eq $Task) { return [PSCustomObject]@{ Upgrade = $null; TimedOut = $false; Error = ""; TimeoutSeconds = $script:WinForgeWingetReadTimeoutSec } }
+        [ValidateRange(1, 3600)]
+        [int]$TimeoutSeconds = $script:WinForgeWingetReadTimeoutSec
+    )
 
-    $received = Receive-WinForgeInBackground -Task $Task -TimeoutSeconds $script:WinForgeWingetReadTimeoutSec
-    $upgrade = $(if ($received.Completed) { @($received.Output | Where-Object { $null -ne $_ }) | Select-Object -Last 1 } else { $null })
+    $received = $(if ($null -ne $Task) { Receive-WinForgeInBackground -Task $Task -TimeoutSeconds $TimeoutSeconds } else { [PSCustomObject]@{ Completed = $false; TimedOut = $false; Output = @(); Error = "" } })
+    $run = $(if ($received.Completed) { @($received.Output | Where-Object { $null -ne $_ }) | Select-Object -Last 1 } else { $null })
 
-    return [PSCustomObject]@{ Upgrade = $upgrade; TimedOut = [bool]$received.TimedOut; Error = [string]$received.Error; TimeoutSeconds = $script:WinForgeWingetReadTimeoutSec }
+    $problem = ""
+    if ([bool]$received.TimedOut) { $problem = (Get-WinForgeText 'o Instalador de Aplicativo não respondeu em {0} segundos' "$TimeoutSeconds") }
+    elseif ($null -eq $run) { $problem = $(if ($received.Error) { [string]$received.Error } else { (Get-WinForgeText 'o winget não respondeu') }) }
+
+    return [PSCustomObject]@{ Run = $run; TimedOut = [bool]$received.TimedOut; Error = [string]$received.Error; TimeoutSeconds = $TimeoutSeconds; Problem = $problem }
+}
+
+
+function Write-WinForgeWingetEcho {
+    # O que uma consulta do winget em segundo plano escreveu vai para os detalhes técnicos de uma vez, como
+    # Invoke-WinForgeCapture -Echo mostraria enquanto chega: sem os quadros do indicador de espera e com as barras de
+    # progresso resumidas (Test-WinForgeEchoLine).
+    param ([AllowEmptyCollection()][object[]]$Lines = @())
+
+    $state = @{ Last = -1.0 }
+
+    foreach ($line in $Lines) {
+        if (Test-WinForgeEchoLine -Line ([string]$line) -State $state) { Write-Host $line }
+    }
 }
 
 
@@ -1434,9 +1488,9 @@ function Get-WinForgeWingetUpgradePlan {
     atualizar", e não uma falha do winget.
     -SkipBrowsers (o Otimizar): Edge, Chrome e Firefox saem da lista, porque a etapa dos navegadores os atualiza pelo
     atualizador de cada um (Test-WinForgeWingetBrowserId).
-    -Read (o Otimizar): a consulta já começada em segundo plano (Start-WinForgeWingetUpgradeRead), recebida aqui com o
-    prazo dela; sem resposta no prazo, ou com a consulta falhando, um erro, como o winget que não lista. Sem -Read, a
-    consulta roda agora, como na tela Atualizar programas.
+    -Read (o Otimizar): a consulta já começada em segundo plano (Start-WinForgeWingetUpgradeRead); sem ela (a tela
+    Atualizar programas), a consulta começa agora. Nos dois casos ela chega com o prazo dela (Receive-WinForgeWingetRead):
+    sem resposta no prazo, ou com a consulta falhando, um erro, como o winget que não lista.
     #>
     param (
         [switch]$SkipBrowsers,
@@ -1451,21 +1505,14 @@ function Get-WinForgeWingetUpgradePlan {
     Write-Progress -Activity (Get-WinForgeText 'Procurando atualizações de programas') -Status (Get-WinForgeText 'consultando o winget')
 
     try {
-        if ($null -eq $Read) {
-            $upgrade = Invoke-WinForgeCapture -FilePath "winget" -Arguments @("upgrade", "--accept-source-agreements") -Echo
-        }
-        else {
-            $received = Receive-WinForgeWingetUpgradeRead -Task $Read
+        if ($null -eq $Read) { $Read = Start-WinForgeWingetUpgradeRead }
 
-            if ($received.TimedOut) { throw (Get-WinForgeText 'o Instalador de Aplicativo não respondeu em {0} segundos' "$($received.TimeoutSeconds)") }
-            if ($null -eq $received.Upgrade) { throw $(if ($received.Error) { $received.Error } else { (Get-WinForgeText 'o winget não respondeu') }) }
+        $received = Receive-WinForgeWingetRead -Task $Read
 
-            $upgrade = $received.Upgrade
+        if ($null -eq $received.Run) { throw $received.Problem }
 
-            # O que o winget escreveu vai para os detalhes técnicos, como na consulta de agora (-Echo), de uma vez.
-            $state = @{ Last = -1.0 }
-            foreach ($line in @($upgrade.Lines)) { if (Test-WinForgeEchoLine -Line ([string]$line) -State $state) { Write-Host $line } }
-        }
+        $upgrade = $received.Run
+        Write-WinForgeWingetEcho -Lines @($upgrade.Lines)
     }
     finally {
         Write-Progress -Activity (Get-WinForgeText 'Procurando atualizações de programas') -Completed
@@ -1943,8 +1990,13 @@ function ConvertFrom-WinForgeWingetPinTable {
 
 function Get-WinForgeWingetPins {
     # Os programas marcados no winget ("winget pin list"): Pins (ConvertFrom-WinForgeWingetPinTable) e Problem (vazio
-    # quando leu). O winget antigo, sem o "pin", responde que a linha de comando é inválida (0x8A150002): Old diz isso.
-    $listing = Invoke-WinForgeCapture -FilePath "winget" -Arguments @("pin", "list", "--accept-source-agreements")
+    # quando leu). O winget antigo, sem o "pin", responde que a linha de comando é inválida (0x8A150002): Old diz isso. A
+    # consulta tem o prazo das outras do winget (Receive-WinForgeWingetRead): sem resposta, Problem diz isso.
+    $received = Receive-WinForgeWingetRead -Task (Start-WinForgeWingetRead -Arguments @("pin", "list", "--accept-source-agreements"))
+
+    if ($null -eq $received.Run) { return [PSCustomObject]@{ Pins = @(); Problem = $received.Problem; Old = $false } }
+
+    $listing = $received.Run
 
     if ($listing.ExitCode -ne 0) {
         $old = (("0x{0:X8}" -f $listing.ExitCode) -eq "0x8A150002")
@@ -2045,9 +2097,10 @@ function Set-WinForgeWingetPins {
 
         Write-Progress -Activity $title -Status (Get-WinForgeText 'consultando o winget')
 
+        # Uma consulta de cada vez (duas ao mesmo tempo disputariam a fonte do winget), cada uma com o prazo dela.
         try {
             $read = Get-WinForgeWingetPins
-            $upgrade = $(if (-not $read.Problem) { Invoke-WinForgeCapture -FilePath "winget" -Arguments @("upgrade", "--accept-source-agreements") } else { $null })
+            $upgradeRead = $(if (-not $read.Problem) { Receive-WinForgeWingetRead -Task (Start-WinForgeWingetUpgradeRead) } else { $null })
         }
         finally {
             Write-Progress -Activity $title -Completed
@@ -2069,12 +2122,16 @@ function Set-WinForgeWingetPins {
 
         $pins = @($read.Pins)
         $available = @()
+        $upgrade = $upgradeRead.Run
 
-        if (-not (Test-WinForgeWingetNoUpgradeOutput -OutputText $upgrade.Text -ExitCode $upgrade.ExitCode)) {
+        # Sem a lista de versões novas, a tela continua com os já marcados, que podem voltar a atualizar.
+        if ($null -eq $upgrade) {
+            Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Não foi possível ler os programas com versão nova ({0}); a lista mostra só os já marcados.' "$($upgradeRead.Problem)")
+        }
+        elseif (-not (Test-WinForgeWingetNoUpgradeOutput -OutputText $upgrade.Text -ExitCode $upgrade.ExitCode)) {
             $available = @(ConvertFrom-WinForgeWingetTable -Lines $upgrade.Lines)
 
             if ($available.Count -eq 0) {
-                # Sem a lista de versões novas, a tela continua com os já marcados, que podem voltar a atualizar.
                 Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Não foi possível ler os programas com versão nova ({0}); a lista mostra só os já marcados.' "$((Get-WinForgeWingetExitResult -ExitCode $upgrade.ExitCode).Detail)")
             }
         }
@@ -2252,8 +2309,9 @@ function Get-WinForgeEdgeVersion {
 
         $old = [string](Get-WinForgeRegistryValueOrNull -Path $key -Name "opv")
         $staged = $false
+        $folders = Get-WinForgeProgramFilesFolders
 
-        foreach ($base in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+        foreach ($base in @($folders.X86, $folders.Native)) {
             if ([string]::IsNullOrWhiteSpace($base)) { continue }
             if (Test-Path -LiteralPath (Join-Path $base "Microsoft\Edge\Application\new_msedge.exe") -PathType Leaf) { $staged = $true }
         }
@@ -2266,8 +2324,11 @@ function Get-WinForgeEdgeVersion {
 
 
 function Get-WinForgeEdgeUpdaterPath {
-    # O atualizador do Edge (MicrosoftEdgeUpdate.exe), que fica em Arquivos de Programas (x86). "" se não existir.
-    foreach ($base in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+    # O atualizador do Edge (MicrosoftEdgeUpdate.exe), que fica em Arquivos de Programas (x86) e roda como Administrador:
+    # a pasta vem do Windows (Get-WinForgeProgramFilesFolders), e não das variáveis da conta. "" se não existir.
+    $folders = Get-WinForgeProgramFilesFolders
+
+    foreach ($base in @($folders.X86, $folders.Native)) {
         if ([string]::IsNullOrWhiteSpace($base)) { continue }
 
         $path = Join-Path $base "Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe"
@@ -2359,8 +2420,9 @@ function Get-WinForgeChromeInstall {
         if ([string]::IsNullOrWhiteSpace($version)) { continue }
 
         $staged = -not [string]::IsNullOrWhiteSpace([string](Get-WinForgeRegistryValueOrNull -Path "$root\$id" -Name "opv"))
+        $folders = Get-WinForgeProgramFilesFolders
 
-        foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
+        foreach ($base in @($folders.Native, $folders.X86)) {
             if ([string]::IsNullOrWhiteSpace($base)) { continue }
             if (Test-Path -LiteralPath (Join-Path $base "Google\Chrome\Application\new_chrome.exe") -PathType Leaf) { $staged = $true }
         }
@@ -2391,9 +2453,12 @@ function Get-WinForgeGoogleUpdaterCommand {
     <#
     O atualizador do Google para todos e o pedido de "atualizar agora". O atual (GoogleUpdater\<versão>\updater.exe, o
     de número mais alto) aceita --update-apps --system, que procura e instala na hora e só termina no fim. Sem ele, o
-    antigo (Google\Update\GoogleUpdate.exe), com o mesmo pedido da tarefa agendada dele. $null sem nenhum dos dois.
+    antigo (Google\Update\GoogleUpdate.exe), com o mesmo pedido da tarefa agendada dele. $null sem nenhum dos dois. Os dois
+    rodam como Administrador: as pastas vêm do Windows (Get-WinForgeProgramFilesFolders), e não das variáveis da conta.
     #>
-    foreach ($base in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+    $folders = Get-WinForgeProgramFilesFolders
+
+    foreach ($base in @($folders.X86, $folders.Native)) {
         if ([string]::IsNullOrWhiteSpace($base)) { continue }
 
         $folder = Join-Path $base "Google\GoogleUpdater"
@@ -2418,7 +2483,7 @@ function Get-WinForgeGoogleUpdaterCommand {
         if ($null -ne $best) { return [PSCustomObject]@{ Path = $best; Arguments = @("--update-apps", "--system"); Legacy = $false } }
     }
 
-    foreach ($base in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+    foreach ($base in @($folders.X86, $folders.Native)) {
         if ([string]::IsNullOrWhiteSpace($base)) { continue }
 
         $legacy = Join-Path $base "Google\Update\GoogleUpdate.exe"
@@ -2874,27 +2939,32 @@ function Find-WinForgeSoftware {
 
         Write-Progress -Activity (Get-WinForgeText 'Buscando programas') -Status (Get-WinForgeText 'procurando ''{0}'' no winget' "$term")
 
+        # A busca depende da rede e da fonte: roda com o prazo das consultas (Start-WinForgeWingetRead), e sem resposta nele
+        # a tela diz isso, em vez de ficar parada.
         try {
-            $search = Invoke-WinForgeCapture -FilePath "winget" -Arguments @("search", "--query", $term, "--accept-source-agreements")
+            $searchRead = Receive-WinForgeWingetRead -Task (Start-WinForgeWingetRead -Arguments @("search", "--query", $term, "--accept-source-agreements"))
         }
         finally {
             Write-Progress -Activity (Get-WinForgeText 'Buscando programas') -Completed
         }
 
+        $search = $searchRead.Run
+
         # O mesmo ID pode vir duas vezes (o nome e uma etiqueta batem com a busca): uma opção por ID, na ordem do winget.
         $seenIds = @{}
-        $results = @(ConvertFrom-WinForgeWingetTable -Lines $search.Lines | Where-Object { $key = ([string]$_.Id).ToLowerInvariant(); if ($seenIds.ContainsKey($key)) { $false } else { $seenIds[$key] = $true; $true } })
+        $results = @(if ($null -ne $search) { ConvertFrom-WinForgeWingetTable -Lines $search.Lines | Where-Object { $key = ([string]$_.Id).ToLowerInvariant(); if ($seenIds.ContainsKey($key)) { $false } else { $seenIds[$key] = $true; $true } } })
 
         Write-Host ""
 
         if ($results.Count -eq 0) {
-            if (-not [string]::IsNullOrWhiteSpace($search.Text)) {
+            if ($null -ne $search -and -not [string]::IsNullOrWhiteSpace($search.Text)) {
                 $search.Lines | ForEach-Object { Write-Host $_ }
                 Write-Host ""
             }
 
-            # Sem tabela, o código de saída separa "nenhum pacote com esse nome" (0 ou 'não encontrado') de um erro de verdade.
-            $notFound = ($search.ExitCode -eq 0 -or $search.ExitCode -eq -1978335212)
+            # Sem tabela, o código de saída separa "nenhum pacote com esse nome" (0 ou 'não encontrado') de um erro de verdade;
+            # sem resposta, o motivo é o da consulta.
+            $notFound = ($null -ne $search -and ($search.ExitCode -eq 0 -or $search.ExitCode -eq -1978335212))
 
             if ($notFound) {
                 Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Nenhum programa encontrado para ''{0}''.' "$term")
@@ -2903,10 +2973,10 @@ function Find-WinForgeSoftware {
                 [void](Set-WinForgeResultView -Result $final -Headline (Get-WinForgeText 'Nenhum programa encontrado') -Note (Get-WinForgeText 'Tente outro nome, uma parte do nome ou o ID do programa (por exemplo, 7zip.7zip).'))
             }
             else {
-                $reason = (Get-WinForgeWingetExitResult -ExitCode $search.ExitCode).Detail
+                $reason = $(if ($null -eq $search) { [string]$searchRead.Problem } else { (Get-WinForgeWingetExitResult -ExitCode $search.ExitCode).Detail })
                 Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'A busca por ''{0}'' falhou: {1}.' "$term" "$reason")
                 $final = New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'a busca falhou: {0}' "$reason")
-                [void](Set-WinForgeResultView -Result $final -Headline (Get-WinForgeText 'A busca não funcionou') -Note "$(([string]$reason).Substring(0, 1).ToUpper())$(([string]$reason).Substring(1)).")
+                [void](Set-WinForgeResultView -Result $final -Headline (Get-WinForgeText 'A busca não funcionou') -Note "$(ConvertTo-WinForgeHeadline -Text $reason).")
             }
 
             Exit-WinForgeAction -Result $final
@@ -3161,8 +3231,10 @@ function Resolve-WinForgeWingetTruncatedId {
 
     if ($prefix.Length -lt 4 -or $prefix -match '^-' -or $prefix -match '["`;|&<>]') { return "" }
 
+    # Com o prazo das consultas (Start-WinForgeWingetRead): sem resposta, a linha fica de fora, como sem o ID inteiro.
     try {
-        $query = Invoke-WinForgeCapture -FilePath "winget" -Arguments @("list", "--id", $prefix, "--accept-source-agreements")
+        $query = (Receive-WinForgeWingetRead -Task (Start-WinForgeWingetRead -Arguments @("list", "--id", $prefix, "--accept-source-agreements"))).Run
+        if ($null -eq $query) { return "" }
         $rows = @(ConvertFrom-WinForgeWingetTable -Lines $query.Lines)
     }
     catch {
@@ -3317,16 +3389,32 @@ function Uninstall-WinForgeSoftware {
         Write-WinForgeWingetUserWarning
         Write-Progress -Activity (Get-WinForgeText 'Desinstalar programas') -Status (Get-WinForgeText 'lendo a lista de programas instalados')
 
+        $listing = $null
+        $readProblem = ""
+
         try {
-            $listing = Read-WinForgeWingetList
-            $all = @($listing.Rows)
+            try {
+                $listing = Read-WinForgeWingetList
+            }
+            catch {
+                $readProblem = ([string]$_.Exception.Message).Trim().TrimEnd('.')
+            }
 
             # Só entra o que o WinForge consegue de fato desinstalar; o que fica de fora, e por quê, está em
             # Get-WinForgeUninstallCandidates (componentes do Windows, bibliotecas, entradas sem desinstalador...).
+            $all = @(if ($null -ne $listing) { $listing.Rows })
             $installed = @(Get-WinForgeUninstallCandidates -Packages $all)
         }
         finally {
             Write-Progress -Activity (Get-WinForgeText 'Desinstalar programas') -Completed
+        }
+
+        # Sem a lista (o winget sem resposta no prazo, ou que nem rodou), o motivo é o da leitura: nada foi desinstalado.
+        if ($null -eq $listing) {
+            Write-Host ""
+            Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível ler a lista de programas: {0}.' "$readProblem")
+            Exit-WinForgeAction -Result (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'não foi possível ler a lista de programas: {0}' "$readProblem"))
+            return
         }
 
         Write-Host ""

@@ -1,4 +1,7 @@
-﻿# Gerenciar o que abre junto com o Windows, sem sair do WinForge. Desativar aqui é exatamente o que o Gerenciador de
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Gerenciar o que abre junto com o Windows, sem sair do WinForge. Desativar aqui é exatamente o que o Gerenciador de
 # Tarefas e as Configurações fazem, então o item continua listado neles e pode ser reativado em qualquer lugar:
 # - chaves Run e pastas Inicializar: o valor binário de 12 bytes em StartupApproved (a entrada Run e o atalho ficam
 #   intactos; nada é apagado);
@@ -510,10 +513,16 @@ function Get-WinForgeStartupTasksProblem {
 }
 
 
-function Get-WinForgeStartupPublisher {
-    # Quem publica o programa de um item (CompanyName do executável): "Google LLC", "Microsoft Corporation". Vazio se não
-    # der para saber. Atalhos da pasta Inicializar são seguidos até o programa.
+function Get-WinForgeStartupFileInfo {
+    <#
+    O que o arquivo do programa de um item diz dele, numa leitura só: Publisher, quem publica (CompanyName: "Google LLC",
+    "Microsoft Corporation"), e Description, o nome do programa (FileDescription: "Microsoft Edge"), o que o Gerenciador de
+    Tarefas mostra na lista de inicialização. "" no que não der para saber. Atalhos da pasta Inicializar são seguidos até o
+    programa, e as variáveis de ambiente do caminho (%ProgramFiles%) são expandidas, como o Windows faz ao abrir.
+    #>
     param ([Parameter(Mandatory)]$Item)
+
+    $none = [PSCustomObject]@{ Publisher = ""; Description = "" }
 
     try {
         $command = [string]$Item.Command
@@ -525,13 +534,31 @@ function Get-WinForgeStartupPublisher {
 
         $path = Get-WinForgeCommandTargetPath -Command $command
 
-        if ([string]::IsNullOrWhiteSpace($path) -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { return "" }
+        if ([string]::IsNullOrWhiteSpace($path)) { return $none }
 
-        return ([string](Get-Item -LiteralPath $path -ErrorAction Stop).VersionInfo.CompanyName).Trim()
+        $path = [Environment]::ExpandEnvironmentVariables($path)
+
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $none }
+
+        $version = (Get-Item -LiteralPath $path -ErrorAction Stop).VersionInfo
+
+        # Uma linha só: o texto vem do próprio arquivo, e uma quebra de linha nele desmancharia a lista.
+        return [PSCustomObject]@{
+            Publisher   = (([string]$version.CompanyName) -replace '\s+', ' ').Trim()
+            Description = (([string]$version.FileDescription) -replace '\s+', ' ').Trim()
+        }
     }
     catch {
-        return ""
+        return $none
     }
+}
+
+
+function Test-WinForgeStartupRunItem {
+    # Se o item vem de uma chave Run do registro (o nome dele é o do valor, que o programa escolhe e o Windows não mostra).
+    param ([Parameter(Mandatory)]$Item)
+
+    return ([string]$Item.Source -like "Registro (*")
 }
 
 
@@ -545,7 +572,8 @@ function Get-WinForgeStartupAdvice {
 
     $publisher = [string](Get-WinForgeJsonValue -Object $Item -Name "Publisher" -Default "")
     $name = [string](Get-WinForgeJsonValue -Object $Item -Name "Name" -Default "")
-    $who = "$publisher $name"
+    $description = [string](Get-WinForgeJsonValue -Object $Item -Name "Description" -Default "")
+    $who = "$publisher $name $description"
 
     if ($who -match '(?i)\b(Avast|AVG|Kaspersky|Norton|NortonLifeLock|Gen Digital|McAfee|ESET|Bitdefender|Avira|Trend Micro|Sophos|Malwarebytes|Panda Security|F-Secure|Webroot)\b') {
         return (Get-WinForgeText 'antivírus; deixe ligado')
@@ -567,18 +595,57 @@ function Get-WinForgeStartupAdvice {
 
 
 function Get-WinForgeStartupEntries {
-    # Tudo o que abre com o Windows para a tela Gerenciar inicialização: os itens das chaves Run, das pastas Inicializar e
-    # dos aplicativos da Store, as tarefas agendadas de logon e de inicialização e, em cada um, quem publica o programa
-    # (Publisher; o dos aplicativos da Store já vem do manifesto do pacote).
+    <#
+    Tudo o que abre com o Windows para a tela Gerenciar inicialização: os itens das chaves Run, das pastas Inicializar e
+    dos aplicativos da Store, as tarefas agendadas de logon e de inicialização e, em cada um, quem publica o programa
+    (Publisher; o dos aplicativos da Store já vem do manifesto do pacote), o nome do programa nos itens das chaves Run
+    (Description) e o nome que a tela mostra (Label, de Set-WinForgeStartupLabels).
+    #>
     $entries = @(@(Get-WinForgeStartupItems) + @(Get-WinForgeStartupTasks) | Where-Object { $null -ne $_ })
 
     foreach ($entry in $entries) {
-        if ([string](Get-WinForgeJsonValue -Object $entry -Name "Publisher" -Default "")) { continue }
+        $run = Test-WinForgeStartupRunItem -Item $entry
+        $hasPublisher = [bool][string](Get-WinForgeJsonValue -Object $entry -Name "Publisher" -Default "")
 
-        $entry | Add-Member -NotePropertyName Publisher -NotePropertyValue (Get-WinForgeStartupPublisher -Item $entry) -Force
+        if ($hasPublisher -and -not $run) { continue }
+
+        $info = Get-WinForgeStartupFileInfo -Item $entry
+
+        if (-not $hasPublisher) { $entry | Add-Member -NotePropertyName Publisher -NotePropertyValue $info.Publisher -Force }
+        if ($run) { $entry | Add-Member -NotePropertyName Description -NotePropertyValue $info.Description -Force }
     }
 
+    Set-WinForgeStartupLabels -Items $entries
+
     return @($entries)
+}
+
+
+function Set-WinForgeStartupLabels {
+    <#
+    O nome de cada item na tela (Label), como o Windows o mostra no Gerenciador de Tarefas e em Configurações: o de um item
+    das chaves Run é o nome do programa (Description, a descrição do arquivo: "Microsoft Edge", e não o nome do valor,
+    "MicrosoftEdgeAutoLaunch_0C5B3B9F...", que o programa escolhe e o Windows não mostra); sem ele, o nome do valor. Os
+    outros ficam como eram (Get-WinForgeStartupDisplayName). Dois itens com o mesmo nome levam o do valor entre parênteses,
+    quando ele separa; LabelFromFile diz que o nome veio do arquivo (a lista então mostra também qual arquivo abre). Name
+    continua o do valor: é com ele que o Windows guarda o liga e desliga.
+    #>
+    param ([object[]]$Items = @())
+
+    foreach ($item in @($Items)) {
+        $item | Add-Member -NotePropertyName Label -NotePropertyValue "" -Force
+        $description = [string](Get-WinForgeJsonValue -Object $item -Name "Description" -Default "")
+        $fromFile = ((Test-WinForgeStartupRunItem -Item $item) -and -not [string]::IsNullOrWhiteSpace($description))
+        $item.Label = $(if ($fromFile) { $description.Trim() } else { Get-WinForgeStartupDisplayName -Item $item })
+        $item | Add-Member -NotePropertyName LabelFromFile -NotePropertyValue $fromFile -Force
+    }
+
+    # Os gêmeos sem distinção de maiúsculas, como o Windows compara nomes.
+    foreach ($twins in @(@($Items) | Group-Object -Property Label | Where-Object { $_.Count -gt 1 })) {
+        foreach ($item in $twins.Group) {
+            if ($item.LabelFromFile) { $item.Label = "$($item.Label) ($($item.Name))" }
+        }
+    }
 }
 
 
@@ -656,10 +723,15 @@ function Get-WinForgeStartupFileName {
 
 
 function Get-WinForgeStartupDisplayName {
-    # O nome de um item como a tela mostra. O de um atalho da pasta Inicializar vem sem o ".lnk", que o Windows nunca mostra
-    # (no Explorador, o atalho do Spotify se chama "Spotify"). Name continua o nome do arquivo: é com ele que o Windows
-    # guarda o liga/desliga em StartupApproved.
+    # O nome de um item como a tela mostra: o Label, quando a lista já o tem (Set-WinForgeStartupLabels). Sem ele, o nome do
+    # item, e o de um atalho da pasta Inicializar sem o ".lnk", que o Windows nunca mostra (no Explorador, o atalho do
+    # Spotify se chama "Spotify"). Name continua o nome do arquivo ou do valor: é com ele que o Windows guarda o liga/desliga
+    # em StartupApproved.
     param ([Parameter(Mandatory)]$Item)
+
+    $label = [string](Get-WinForgeJsonValue -Object $Item -Name "Label" -Default "")
+
+    if ($label) { return $label }
 
     $name = [string]$Item.Name
 
@@ -698,7 +770,9 @@ function New-WinForgeStartupChoices {
 function Get-WinForgeStartupOptionText {
     # A descrição curta de um item na lista de marcar: quem publica (ou o arquivo que abre), "todos os usuários" quando
     # vale para o PC inteiro e, quando pedido (-Advice), o conselho de deixar ligado o que é do Windows, de hardware ou
-    # antivírus. De onde o item abre (chave Run, pasta, tarefa) fica fora da tela: não ajuda a decidir.
+    # antivírus. De onde o item abre (chave Run, pasta, tarefa) fica fora da tela: não ajuda a decidir. Quando o nome veio
+    # do próprio arquivo (LabelFromFile), o arquivo vai junto: o nome e o fabricante são textos que o programa escreve, e um
+    # programa pode se dar o nome de outro.
     param (
         [Parameter(Mandatory)]$Item,
         [bool]$IsAdmin = $true,
@@ -708,11 +782,10 @@ function Get-WinForgeStartupOptionText {
     $parts = @()
     $publisher = [string](Get-WinForgeJsonValue -Object $Item -Name "Publisher" -Default "")
 
+    $file = Get-WinForgeStartupFileName -Item $Item
+
     if ($publisher) { $parts += $publisher }
-    else {
-        $file = Get-WinForgeStartupFileName -Item $Item
-        if ($file) { $parts += $file }
-    }
+    if ($file -and (-not $publisher -or [bool](Get-WinForgeJsonValue -Object $Item -Name "LabelFromFile" -Default $false))) { $parts += $file }
 
     if ($Item.Scope -eq "Machine") { $parts += (Get-WinForgeText 'todos os usuários') }
     if ($Item.Scope -eq "Machine" -and -not $IsAdmin) { $parts += (Get-WinForgeText 'exige Administrador') }
@@ -915,11 +988,13 @@ function Set-WinForgeStartupItems {
         Write-Progress -Activity $title -Status (Get-WinForgeText 'lendo o que abre com o Windows')
 
         try {
-            $items = @(Get-WinForgeStartupEntries | Sort-Object -Property Name)
+            # Na ordem do nome que a tela mostra (o de um item das chaves Run é o do programa, e não o do valor).
+            $byLabel = @{ Expression = { Get-WinForgeStartupDisplayName -Item $_ } }
+            $items = @(Get-WinForgeStartupEntries | Sort-Object -Property $byLabel)
 
             # O que sobrou de programas desinstalados: só na tela sozinha, que pode tirar (a revisão do Otimizar só liga e
             # desliga).
-            $leftovers = $(if ($Review) { @() } else { @(Get-WinForgeStartupItems -Leftovers | Sort-Object -Property Name) })
+            $leftovers = $(if ($Review) { @() } else { @(Get-WinForgeStartupItems -Leftovers | Sort-Object -Property $byLabel) })
         }
         finally {
             Write-Progress -Activity $title -Completed

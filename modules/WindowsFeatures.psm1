@@ -1,7 +1,22 @@
-﻿# Recursos opcionais do Windows (os que ficam em "Ativar ou desativar recursos do Windows"): ligar e desligar os mais
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Recursos opcionais do Windows (os que ficam em "Ativar ou desativar recursos do Windows"): ligar e desligar os mais
 # comuns, com uma explicação em português do que cada um faz. Usa Get-/Enable-/Disable-WindowsOptionalFeature.
 #
 # Os recursos mudam o sistema por baixo, então sempre é a pessoa quem marca o que alterar, e o PC pode pedir reinício.
+
+
+# A lista dos recursos pelo DISM (Get-WinForgeFeatureStates), num runspace à parte e com prazo, como o SMB 1.0 da
+# Segurança: a consulta do DISM não tem prazo próprio, e com o serviço de componentes do Windows ocupado (instalando uma
+# atualização) ou com defeito ela deixava a tela parada, sem o Parar responder. O bloco fica numa variável para os testes
+# simularem o Windows; ele devolve "nome|estado" de cada recurso (texto: os objetos do DISM são de outro runspace).
+$script:WinForgeFeatureRead = {
+    foreach ($feature in @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)) {
+        if ($null -ne $feature) { "$([string]$feature.FeatureName)|$([string]$feature.State)" }
+    }
+}
+$script:WinForgeFeatureTimeoutSeconds = 180
 
 
 # ---------------------------------------------------------------------------
@@ -30,25 +45,26 @@ function Get-WinForgeFeatureCatalog {
 
 
 function Get-WinForgeFeatureStates {
-    # Nome -> estado (Enabled, Disabled...) de todos os recursos que o Windows lista. $null quando não foi possível ler.
-    try {
-        $features = @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)
-    }
-    catch {
-        return $null
-    }
+    <#
+    Os recursos que o Windows lista: States (nome -> estado: Enabled, Disabled...; $null quando não foi possível ler),
+    TimedOut (o Windows não respondeu no prazo) e TimeoutSeconds. A consulta roda à parte, com o prazo de
+    $script:WinForgeFeatureTimeoutSeconds, e a espera continua interrompível pelo Parar.
+    #>
+    $run = Invoke-WinForgeInBackground -ScriptBlock $script:WinForgeFeatureRead -TimeoutSeconds $script:WinForgeFeatureTimeoutSeconds
+    $states = $null
 
-    $states = @{}
+    if ([bool]$run.Completed) {
+        $states = @{}
 
-    foreach ($feature in $features) {
-        $name = [string](Get-WinForgeJsonValue -Object $feature -Name "FeatureName" -Default "")
+        foreach ($line in @($run.Output)) {
+            $text = [string]$line
+            $cut = $text.LastIndexOf("|")
 
-        if ($name) {
-            $states[$name] = [string](Get-WinForgeJsonValue -Object $feature -Name "State" -Default "")
+            if ($cut -gt 0) { $states[$text.Substring(0, $cut)] = $text.Substring($cut + 1) }
         }
     }
 
-    return $states
+    return [PSCustomObject]@{ States = $states; TimedOut = [bool]$run.TimedOut; TimeoutSeconds = $script:WinForgeFeatureTimeoutSeconds }
 }
 
 
@@ -182,15 +198,24 @@ function Set-WinForgeWindowsFeatures {
         Write-Progress -Activity (Get-WinForgeText 'Recursos opcionais do Windows') -Status (Get-WinForgeText 'lendo os recursos (pode levar alguns segundos)')
 
         try {
-            $states = Get-WinForgeFeatureStates
+            $read = Get-WinForgeFeatureStates
         }
         finally {
             Write-Progress -Activity (Get-WinForgeText 'Recursos opcionais do Windows') -Completed
         }
 
+        $states = $read.States
+
         if ($null -eq $states) {
             Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível ler os recursos do Windows neste PC.')
-            Exit-WinForgeAction -Result (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'não foi possível ler os recursos do Windows') -Title $title)
+
+            # Sem resposta no prazo, o comum é o Windows ocupado com uma atualização: a tela diz o motivo e o que fazer.
+            if ($read.TimedOut) {
+                Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'O Windows pode estar instalando uma atualização; tente de novo daqui a pouco.')
+            }
+
+            $detail = $(if ($read.TimedOut) { (Get-WinForgeText 'o Windows não respondeu em {0} segundos' "$($read.TimeoutSeconds)") } else { (Get-WinForgeText 'não foi possível ler os recursos do Windows') })
+            Exit-WinForgeAction -Result (New-WinForgeResult -Kind Failed -Detail $detail -Title $title)
             return
         }
 

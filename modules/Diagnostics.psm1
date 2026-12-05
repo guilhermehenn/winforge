@@ -1,4 +1,7 @@
-﻿# Diagnóstico: o que o PC é e como ele está (sistema, discos, dispositivos, bateria, eventos, telas azuis, teste de memória,
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Diagnóstico: o que o PC é e como ele está (sistema, discos, dispositivos, bateria, eventos, telas azuis, teste de memória,
 # tempo ligado e reinício pendente) e a lista do que abre com o Windows (Gerenciar inicialização). Só lê o PC: reiniciar e o
 # teste de memória ficam com as ferramentas do Windows, quando a pessoa pede.
 
@@ -492,6 +495,8 @@ function Get-WinForgeMachineModelText {
 function Show-WinForgeSystemInfo {
     Enter-WinForgeAction -Title (Get-WinForgeText 'Sobre este PC')
 
+    $result = $null
+
     try {
         # O Win32_OperatingSystem e o Win32_Processor existem em todo Windows: sem resposta dos dois, o WMI não está
         # respondendo, e as outras leituras (cada uma com o seu prazo, mais a ativação e os discos) só atrasariam o aviso em
@@ -543,7 +548,7 @@ function Show-WinForgeSystemInfo {
         # MT/s, a unidade que o Gerenciador de Tarefas do Windows 11 passou a usar: é a taxa do nome do módulo (DDR4-3200),
         # não o clock em MHz (a metade dela).
         $ramClockText = $(if ($configuredSpeeds.Count -gt 0) { ($configuredSpeeds -join " / ") + " MT/s" } else { (Get-WinForgeText 'Desconhecido') })
-        $xmpText = Get-WinForgeExpoXmpStatus -MemoryModules $memoryModules
+        $xmp = Get-WinForgeExpoXmpState -MemoryModules $memoryModules
 
         # Núcleos e processadores lógicos de todos os processadores (placas com dois soquetes). MaxClockSpeed é a
         # frequência base: o WMI não informa o turbo, e o "clock atual" dele costuma repetir a base, por isso não aparece.
@@ -615,7 +620,7 @@ function Show-WinForgeSystemInfo {
 
         # Um tempo ligado de dias num PC que a pessoa desliga toda noite parece erro: é a Inicialização Rápida. A frase é a
         # mesma de Tempo ligado e energia.
-        if ($null -ne $lastBootTime -and ((Get-Date).ToUniversalTime() - ([datetime]$lastBootTime).ToUniversalTime()).TotalDays -ge 1 -and (Get-WinForgeFastStartupText) -eq (Get-WinForgeText 'Ativada')) {
+        if ($null -ne $lastBootTime -and ((Get-Date).ToUniversalTime() - ([datetime]$lastBootTime).ToUniversalTime()).TotalDays -ge 1 -and (Get-WinForgeFastStartupState) -eq "On") {
             Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Com a Inicialização Rápida ligada, desligar o PC não zera o tempo ligado: só Reiniciar faz o Windows começar do zero.')
         }
 
@@ -648,13 +653,11 @@ function Show-WinForgeSystemInfo {
         Write-WinForgeKeyValue -Label (Get-WinForgeText 'Módulos') -Value (Get-WinForgeMemoryModulesText -Modules $memoryModules)
         Write-WinForgeKeyValue -Label (Get-WinForgeText 'Tipo') -Value $memoryType
         Write-WinForgeKeyValue -Label (Get-WinForgeText 'Velocidade configurada') -Value $ramClockText
-        Write-WinForgeKeyValue -Label "XMP/EXPO" -Value $xmpText
+        Write-WinForgeKeyValue -Label "XMP/EXPO" -Value (Get-WinForgeExpoXmpStatus -State $xmp)
 
-        # A nota fica junto do valor que ela explica (antes ia para o fim da tela, depois dos discos).
-        # Os textos de Get-WinForgeExpoXmpStatus que são dedução (no idioma da tela): o começo de cada um, antes do número.
-        $deduced = @('Indicativo: ativado ({0} MT/s, acima dos {1} MT/s do módulo)', 'Indicativo: ativado ({0} MT/s, acima da velocidade padrão)', 'Velocidade padrão ({0} MT/s)') |
-            ForEach-Object { (Get-WinForgeText $_).Split('{')[0] }
-        if (@($deduced | Where-Object { $_ -and $xmpText.StartsWith($_, [System.StringComparison]::Ordinal) }).Count -gt 0) {
+        # A nota fica junto do valor que ela explica (antes ia para o fim da tela, depois dos discos), quando o valor é uma
+        # dedução da velocidade (ligado ou na velocidade padrão).
+        if ($xmp.State -in @("On", "Standard")) {
             Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'XMP/EXPO é deduzido da velocidade em uso; o Windows não informa o perfil escolhido na BIOS.')
         }
 
@@ -698,18 +701,41 @@ function Show-WinForgeSystemInfo {
 
         # O adaptador básico só sobra na lista quando não há outra placa: a de verdade está sem o driver do fabricante
         # (imagem sem aceleração, resolução errada, um monitor só). Um aviso só, mesmo com duas placas sem driver.
-        if (@($validGpus | Where-Object { [string]$_.Name -match "Microsoft Basic Display" }).Count -gt 0) {
+        $basicDisplay = (@($validGpus | Where-Object { [string]$_.Name -match "Microsoft Basic Display" }).Count -gt 0)
+
+        if ($basicDisplay) {
             Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'A placa de vídeo está sem o driver do fabricante (o Windows usa o driver básico). Instale-o em Atualizações > Atualizar drivers.')
         }
 
         Write-WinForgeSection -Title (Get-WinForgeText 'Discos')
-        Show-WinForgeDiskSummary
+        $lowDisks = @(Show-WinForgeDiskSummary -PassThru)
+
+        # O que a tela mostra em amarelo vira a faixa, do mais urgente ao menos, com o botão do primeiro que tem onde
+        # resolver. Antes, a faixa era a última linha de aviso da tela (com o disco cheio e a placa sem driver, só o disco) e
+        # dizia "Concluído" com o Windows não ativado ou um reinício pendente.
+        $attention = @()
+
+        if ($lowDisks.Count -gt 0) {
+            $systemLow = (@($lowDisks | Where-Object { [bool](Get-WinForgeJsonValue -Object $_ -Name "Sistema" -Default $false) }).Count -gt 0)
+            $attention += [PSCustomObject]@{ Text = (Get-WinForgeText 'pouco espaço em {0}' "$(Join-WinForgeList -Items @($lowDisks | ForEach-Object { [string]$_.Unidade }))"); Next = $(if ($systemLow) { "cleanup.custom" } else { "" }); Label = (Get-WinForgeText 'Liberar espaço') }
+        }
+
+        if ($basicDisplay) { $attention += [PSCustomObject]@{ Text = (Get-WinForgeText 'a placa de vídeo está sem o driver do fabricante'); Next = "updates.drivers"; Label = (Get-WinForgeText 'Atualizar drivers') } }
+        if ($rebootPending) { $attention += [PSCustomObject]@{ Text = (Get-WinForgeText 'há um reinício pendente'); Next = "diagnostics.pending-reboot"; Label = (Get-WinForgeText 'Ver o reinício pendente') } }
+        if ($activation -in @("Grace", "Unlicensed")) { $attention += [PSCustomObject]@{ Text = (Get-WinForgeText 'o Windows não está ativado'); Next = "Activation"; Label = (Get-WinForgeText 'Abrir a Ativação') } }
+
+        if ($attention.Count -gt 0) {
+            $result = New-WinForgeResult -Kind Warning -Detail (Join-WinForgeList -Items @($attention | ForEach-Object { $_.Text }))
+            $first = @($attention | Where-Object { $_.Next }) | Select-Object -First 1
+            if ($null -ne $first) { [void](Set-WinForgeResultView -Result $result -Next $first.Next -NextLabel $first.Label) }
+        }
     }
     catch {
         Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Ocorreu um erro ao ler as informações do sistema: {0}' "$($_.Exception.Message)")
+        $result = $null
     }
 
-    Exit-WinForgeAction
+    Exit-WinForgeAction -Result $result
 }
 
 
@@ -860,6 +886,8 @@ function Show-WinForgeProblemDevices {
         # fica numa seção à parte, sem alarme.
         $realProblems = @($problemDevices | Where-Object { (Get-WinForgeDeviceProblemCode -Device $_) -notin @(22, 29) })
         $disabledDevices = @($problemDevices | Where-Object { (Get-WinForgeDeviceProblemCode -Device $_) -in @(22, 29) })
+        $waiting = @($realProblems | Where-Object { (Get-WinForgeDeviceProblemCode -Device $_) -eq 14 })
+        $onlyRestart = ($realProblems.Count -gt 0 -and $waiting.Count -eq $realProblems.Count)
 
         Write-WinForgeSection -Title (Get-WinForgeText 'Problemas ativos')
 
@@ -880,13 +908,16 @@ function Show-WinForgeProblemDevices {
 
             Write-Host ""
 
-            # Código 14: o dispositivo só volta a funcionar depois de reiniciar (o Gerenciador não resolve).
-            if (@($realProblems | Where-Object { (Get-WinForgeDeviceProblemCode -Device $_) -eq 14 }).Count -gt 0) {
+            # Código 14: o dispositivo só volta a funcionar depois de reiniciar (o Gerenciador não resolve). Com só ele, a
+            # busca de dispositivos e os drivers não mudam nada: a tela oferece o reinício, no fim.
+            if ($waiting.Count -gt 0 -and -not $onlyRestart) {
                 Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Reinicie o PC: o Windows pede o reinício para terminar de preparar um dispositivo.')
             }
 
-            Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Para tentar resolver, use Reparo > Detectar dispositivos e drivers e depois Atualizações > Atualizar drivers.')
-            Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Se continuar, abra Diagnóstico > Gerenciador de Dispositivos, clique com o botão direito no dispositivo e escolha Atualizar driver. Se ele não aparecer lá, ligue Mostrar dispositivos ocultos, no menu Exibir.')
+            if (-not $onlyRestart) {
+                Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Para tentar resolver, use Reparo > Detectar dispositivos e drivers e depois Atualizações > Atualizar drivers.')
+                Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Se continuar, abra Diagnóstico > Gerenciador de Dispositivos, clique com o botão direito no dispositivo e escolha Atualizar driver. Se ele não aparecer lá, ligue Mostrar dispositivos ocultos, no menu Exibir.')
+            }
         }
 
         if ($disabledDevices.Count -gt 0) {
@@ -907,16 +938,23 @@ function Show-WinForgeProblemDevices {
         }
 
         # A faixa de resultado diz a contagem (a última linha de aviso seria a de um dispositivo qualquer) e leva ao primeiro
-        # passo que a tela dá, a busca de dispositivos. Com só o código 14 (reinício pendente), o que resolve é reiniciar.
-        $result = $(if ($realProblems.Count -gt 0) {
-                New-WinForgeResult -Kind Warning -Detail (Get-WinForgeText '{0} com problema ativo' "$(Format-WinForgeCount -Count $realProblems.Count -One (Get-WinForgeText 'dispositivo') -Many (Get-WinForgeText 'dispositivos'))")
+        # passo que a tela dá, a busca de dispositivos. Com só o código 14, o que resolve é reiniciar: a tela oferece (com
+        # Depois como padrão, e sem fechar nada à força), como Reinício pendente e Tempo ligado e energia.
+        $countText = Format-WinForgeCount -Count $realProblems.Count -One (Get-WinForgeText 'dispositivo') -Many (Get-WinForgeText 'dispositivos')
+
+        if ($onlyRestart) {
+            if (Request-WinForgeRestart -Reason (Get-WinForgeText 'Reinicie o PC: o Windows pede o reinício para terminar de preparar um dispositivo.') -Comment (Get-WinForgeText 'Reinicialização solicitada pelo WinForge (dispositivo esperando o reinício).')) {
+                $result = New-WinForgeResult -Kind Ok -Detail (Get-WinForgeText 'o Windows está reiniciando')
             }
             else {
-                New-WinForgeResult -Kind Ok -Detail (Get-WinForgeText 'nenhum dispositivo com problema ativo')
-            })
-
-        if (@($realProblems | Where-Object { (Get-WinForgeDeviceProblemCode -Device $_) -ne 14 }).Count -gt 0) {
-            [void](Set-WinForgeResultView -Result $result -Next "repair.device-scan" -NextLabel (Get-WinForgeText 'Detectar dispositivos'))
+                $result = New-WinForgeResult -Kind Warning -Detail (Get-WinForgeText '{0} esperando o reinício' "$countText")
+            }
+        }
+        elseif ($realProblems.Count -gt 0) {
+            $result = Set-WinForgeResultView -Result (New-WinForgeResult -Kind Warning -Detail (Get-WinForgeText '{0} com problema ativo' "$countText")) -Next "repair.device-scan" -NextLabel (Get-WinForgeText 'Detectar dispositivos')
+        }
+        else {
+            $result = New-WinForgeResult -Kind Ok -Detail (Get-WinForgeText 'nenhum dispositivo com problema ativo')
         }
     }
     catch {
@@ -956,34 +994,48 @@ function Show-WinForgeDisks {
 }
 
 
-function Get-WinForgeFastStartupText {
-    # A Inicialização Rápida guarda o estado em HiberbootEnabled, que continua em 1 mesmo depois de desligar a
-    # hibernação; mas ela usa o arquivo de hibernação, então sem a hibernação não tem efeito.
+function Get-WinForgeFastStartupState {
+    <#
+    A Inicialização Rápida: On, Off, NoHibernation (ligada, mas sem efeito: ela usa o arquivo de hibernação, e a
+    hibernação está desligada) ou Unknown. O estado fica em HiberbootEnabled, que continua em 1 mesmo depois de desligar a
+    hibernação. Quem decide (Sobre este PC, Tempo ligado e energia) compara o estado, e não a frase da tela.
+    #>
     $fast = Get-WinForgeRegistryValueOrNull -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power" -Name "HiberbootEnabled"
 
-    if ($null -eq $fast -or ([string]$fast -notin @("0", "1"))) {
-        return (Get-WinForgeText 'Desconhecido')
-    }
+    if ($null -eq $fast -or ([string]$fast -notin @("0", "1"))) { return "Unknown" }
+    if ([int]$fast -eq 0) { return "Off" }
+    if ((Get-WinForgeHibernationState) -eq "Off") { return "NoHibernation" }
 
-    if ([int]$fast -eq 0) {
-        return (Get-WinForgeText 'Desativada')
-    }
+    return "On"
+}
 
-    if ((Get-WinForgeHibernationText) -eq (Get-WinForgeText 'Desativada')) {
-        return (Get-WinForgeText 'Sem efeito: a hibernação está desligada, e a Inicialização Rápida depende dela')
-    }
 
-    return (Get-WinForgeText 'Ativada')
+function Get-WinForgeFastStartupText {
+    # A Inicialização Rápida como a tela a mostra (Get-WinForgeFastStartupState).
+    switch (Get-WinForgeFastStartupState) {
+        "On" { return (Get-WinForgeText 'Ativada') }
+        "Off" { return (Get-WinForgeText 'Desativada') }
+        "NoHibernation" { return (Get-WinForgeText 'Sem efeito: a hibernação está desligada, e a Inicialização Rápida depende dela') }
+        default { return (Get-WinForgeText 'Desconhecido') }
+    }
+}
+
+
+function Get-WinForgeHibernationState {
+    # A hibernação (HibernateEnabled): On, Off ou Unknown. É dela que a Inicialização Rápida depende.
+    switch ([string](Get-WinForgeRegistryValueOrNull -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Power" -Name "HibernateEnabled")) {
+        "1" { return "On" }
+        "0" { return "Off" }
+        default { return "Unknown" }
+    }
 }
 
 
 function Get-WinForgeHibernationText {
-    # A hibernação (HibernateEnabled): é dela que a Inicialização Rápida depende.
-    $hibernate = Get-WinForgeRegistryValueOrNull -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Power" -Name "HibernateEnabled"
-
-    switch ([string]$hibernate) {
-        "1" { return (Get-WinForgeText 'Ativada') }
-        "0" { return (Get-WinForgeText 'Desativada') }
+    # A hibernação como a tela a mostra (Get-WinForgeHibernationState).
+    switch (Get-WinForgeHibernationState) {
+        "On" { return (Get-WinForgeText 'Ativada') }
+        "Off" { return (Get-WinForgeText 'Desativada') }
         default { return (Get-WinForgeText 'Desconhecido') }
     }
 }
@@ -1008,12 +1060,10 @@ function Show-WinForgeStartupInfo {
             Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Inicialização: desconhecida (o Windows não informou quando o PC foi ligado).')
         }
 
-        $fastStartup = Get-WinForgeFastStartupText
-
         Write-WinForgeSection -Title (Get-WinForgeText 'Inicialização Rápida')
-        Write-WinForgeKeyValue -Label (Get-WinForgeText 'Situação') -Value $fastStartup
+        Write-WinForgeKeyValue -Label (Get-WinForgeText 'Situação') -Value (Get-WinForgeFastStartupText)
 
-        if ($fastStartup -eq (Get-WinForgeText 'Ativada')) {
+        if ((Get-WinForgeFastStartupState) -eq "On") {
             Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Com a Inicialização Rápida ligada, desligar o PC não zera o tempo ligado: só Reiniciar faz o Windows começar do zero.')
         }
 
@@ -1538,10 +1588,8 @@ function Test-WinForgeServicingRebootPending {
         if (Test-Path -LiteralPath "$cbs\$key" -ErrorAction SilentlyContinue) { return $true }
     }
 
-    $windows = [string]$env:windir
-    if ([string]::IsNullOrWhiteSpace($windows)) { return $false }
-
-    return [bool](Test-Path -LiteralPath ($windows.TrimEnd("\") + "\WinSxS\pending.xml") -PathType Leaf -ErrorAction SilentlyContinue)
+    # Na pasta do Windows que o próprio Windows informa (a windir pode ser trocada por uma variável da conta).
+    return [bool](Test-Path -LiteralPath ((Get-WinForgeWindowsFolder) + "\WinSxS\pending.xml") -PathType Leaf -ErrorAction SilentlyContinue)
 }
 
 
@@ -1691,10 +1739,35 @@ function Get-WinForgeDiskHealthStatusText {
 }
 
 
+function Get-WinForgeDiskHeatNote {
+    <#
+    A nota de temperatura alta de um disco, ou "" quando ela não cabe. O limite é o do próprio disco, quando ele informa
+    (TemperatureMax: a temperatura máxima em que ele funciona normalmente, segundo a Microsoft); sem ele, 70 °C num SSD,
+    55 °C num HD (que trabalha mais frio) e 60 °C quando o Windows não diz o tipo (um HD atrás de um controlador RAID, por
+    exemplo). A tela, o relatório e a escolha entre a ventilação e o backup partem daqui.
+    #>
+    param ([Parameter(Mandatory)]$Disk)
+
+    $temperature = Get-WinForgeJsonValue -Object $Disk -Name "Temperature" -Default $null
+    if ($null -eq $temperature) { return "" }
+
+    $max = Get-WinForgeJsonValue -Object $Disk -Name "TemperatureMax" -Default $null
+
+    if ($null -ne $max) {
+        if ([int]$temperature -ge [int]$max) { return (Get-WinForgeText 'Temperatura alta ({0} °C; o máximo do disco é {1} °C)' "$temperature" "$max") }
+        return ""
+    }
+
+    $type = [string](Get-WinForgeJsonValue -Object $Disk -Name "Type" -Default "")
+    $limit = $(if ($type -eq "HDD") { 55 } elseif ($type -in @("SSD", "NVMe")) { 70 } else { 60 })
+
+    return $(if ([int]$temperature -ge $limit) { (Get-WinForgeText 'Temperatura alta ({0} °C)' "$temperature") } else { "" })
+}
+
+
 function Get-WinForgeDiskHealthNotes {
-    # Os alertas de um disco. Temperatura alta: 70 °C num SSD, 55 °C num HD (que trabalha mais frio) e 60 °C quando o
-    # Windows não diz o tipo (um HD atrás de um controlador RAID, por exemplo). Desgaste só vale para SSD: num HD o
-    # contador fica em zero.
+    # Os alertas de um disco. Temperatura alta: Get-WinForgeDiskHeatNote. Desgaste só vale para SSD: num HD o contador fica
+    # em zero.
     param (
         [Parameter(Mandatory)]
         $Disk
@@ -1705,7 +1778,6 @@ function Get-WinForgeDiskHealthNotes {
     $type = [string](Get-WinForgeJsonValue -Object $Disk -Name "Type" -Default "")
     $healthStatus = Get-WinForgeJsonValue -Object $Disk -Name "HealthStatus" -Default ""
     $wear = Get-WinForgeJsonValue -Object $Disk -Name "Wear" -Default $null
-    $temperature = Get-WinForgeJsonValue -Object $Disk -Name "Temperature" -Default $null
     $readErrors = Get-WinForgeJsonValue -Object $Disk -Name "ReadErrorsUncorrected" -Default $null
     $writeErrors = Get-WinForgeJsonValue -Object $Disk -Name "WriteErrorsUncorrected" -Default $null
     $isHdd = ($type -eq "HDD")
@@ -1729,9 +1801,8 @@ function Get-WinForgeDiskHealthNotes {
         $notes += (Get-WinForgeText 'Desgaste {0} em {1}% da vida útil estimada' "$(if ($isSsd) { (Get-WinForgeText 'do SSD') } else { (Get-WinForgeText 'do disco') })" "$wear")
     }
 
-    if ($null -ne $temperature -and [int]$temperature -ge $(if ($isHdd) { 55 } elseif ($isSsd) { 70 } else { 60 })) {
-        $notes += (Get-WinForgeText 'Temperatura alta ({0} °C)' "$temperature")
-    }
+    $heat = Get-WinForgeDiskHeatNote -Disk $Disk
+    if ($heat) { $notes += $heat }
 
     if ($null -ne $readErrors -and [int64]$readErrors -gt 0) {
         $notes += (Get-WinForgeText 'Erros de leitura não corrigidos: {0}' "$readErrors")
@@ -1837,6 +1908,10 @@ function Get-WinForgeDiskHealth {
         # esquentando de verdade passa dos 100 °C: até 127 vale.
         $rawTemperature = & $field "Temperature"
         $temperature = $(if ($null -ne $rawTemperature -and [double]$rawTemperature -ge 1 -and [double]$rawTemperature -le 127) { [int]$rawTemperature } else { $null })
+        # O máximo em que o próprio disco funciona normalmente: 0 é o "não sei" de muitos adaptadores, e nenhum disco é
+        # feito para trabalhar só até 40 °C.
+        $rawMax = & $field "TemperatureMax"
+        $temperatureMax = $(if ($null -ne $rawMax -and [double]$rawMax -ge 40 -and [double]$rawMax -le 127) { [int]$rawMax } else { $null })
         $rawHours = & $field "PowerOnHours"
         # Zero hora num disco em uso é o "não sei" do adaptador, não um disco novo.
         $hours = $(if ($null -ne $rawHours -and [double]$rawHours -gt 0 -and [double]$rawHours -lt 150000) { $rawHours } else { $null })
@@ -1868,6 +1943,7 @@ function Get-WinForgeDiskHealth {
             CountersAvailable      = $reported
             CountersTimedOut       = ($timedOut -and -not $reported)
             Temperature            = $temperature
+            TemperatureMax         = $temperatureMax
             Wear                   = $wear
             PowerOnHours           = $hours
             ReadErrorsUncorrected  = $readErrors
@@ -1904,7 +1980,8 @@ function Show-WinForgeDiskHealth {
         Write-WinForgeSection -Title "$($disk.Name) ($($disk.Type), $(Format-WinForgeBytes -Bytes $disk.SizeBytes -ZeroText (Get-WinForgeText 'tamanho desconhecido')))"
         if ($drives.Count -gt 0) { Write-WinForgeKeyValue -Label (Get-WinForgeText 'Unidades') -Value ($drives -join ", ") }
         Write-WinForgeKeyValue -Label (Get-WinForgeText 'Estado') -Value $status -Level $(switch ($status) { (Get-WinForgeText 'Saudável') { "Ok" } (Get-WinForgeText 'Atenção') { "Warn" } (Get-WinForgeText 'Com defeito') { "Bad" } default { "Normal" } })
-        Write-WinForgeKeyValue -Label (Get-WinForgeText 'Temperatura') -Value $(if ($null -ne $disk.Temperature) { "$($disk.Temperature) °C" } else { $null })
+        $temperatureMax = Get-WinForgeJsonValue -Object $disk -Name "TemperatureMax" -Default $null
+        Write-WinForgeKeyValue -Label (Get-WinForgeText 'Temperatura') -Value $(if ($null -eq $disk.Temperature) { $null } elseif ($null -ne $temperatureMax) { "$($disk.Temperature) °C · $(Get-WinForgeText 'máximo do disco: {0} °C' "$temperatureMax")" } else { "$($disk.Temperature) °C" })
         Write-WinForgeKeyValue -Label (Get-WinForgeText 'Desgaste') -Value $(if ($isHdd) { (Get-WinForgeText 'Não se aplica (HDD)') } elseif ($null -ne $disk.Wear) { (Get-WinForgeText '{0}% da vida útil estimada' "$($disk.Wear)") } else { $null })
         Write-WinForgeKeyValue -Label (Get-WinForgeText 'Horas ligado') -Value $(if ($null -eq $disk.PowerOnHours) { $null } elseif ([double]$disk.PowerOnHours -eq 1) { (Get-WinForgeText '1 hora') } else { (Get-WinForgeText '{0} horas' "$(Format-WinForgeNumber -Value ([double]$disk.PowerOnHours))") })
         Write-WinForgeKeyValue -Label (Get-WinForgeText 'Erros não corrigidos') -Value $(if ($null -ne $disk.ReadErrorsUncorrected -or $null -ne $disk.WriteErrorsUncorrected) { (Get-WinForgeText '{0} de leitura, {1} de escrita' "$(& $errorText $disk.ReadErrorsUncorrected)" "$(& $errorText $disk.WriteErrorsUncorrected)") } else { $null })
@@ -1916,9 +1993,9 @@ function Show-WinForgeDiskHealth {
                 Write-WinForgeStatus -Type Warning -Message "$note."
             }
 
-            # Estado ruim, erros ou desgaste: o que fazer antes de qualquer outra coisa é guardar os arquivos. A nota da
-            # temperatura é comparada inteira, no idioma da tela (o começo "Temperatura" só existe em português).
-            $heatNote = $(if ($null -ne $disk.Temperature) { (Get-WinForgeText 'Temperatura alta ({0} °C)' "$($disk.Temperature)") } else { "" })
+            # Estado ruim, erros ou desgaste: o que fazer antes de qualquer outra coisa é guardar os arquivos. Só o calor:
+            # a ventilação.
+            $heatNote = Get-WinForgeDiskHeatNote -Disk $disk
 
             if (@($disk.Notes | Where-Object { [string]$_ -ne $heatNote }).Count -gt 0) {
                 Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Faça backup dos arquivos importantes deste disco{0}.' "$(if ($drives.Count -gt 0) { " ($(Join-WinForgeList -Items $drives))" })")
@@ -2558,33 +2635,73 @@ function ConvertTo-WinForgeEventSummary {
 }
 
 
-function Read-WinForgeEventLog {
-    <#
-    Lê um log do Windows com uma consulta XPath, do mais novo para o mais antigo, até MaxEvents registros. Devolve só
-    ProviderName, Id e TimeCreated: o Get-WinEvent monta o texto de cada evento (a parte lenta, que consulta as DLLs de
-    mensagens de cada origem) mesmo quando ninguém o usa. Log sem eventos devolve lista vazia; falha de leitura é lançada.
-    #>
+# O prazo de uma leitura de log do Windows (Read-WinForgeEventRecords), como o das consultas ao WMI
+# (Invoke-WinForgeCimCommand).
+$script:WinForgeEventLogTimeoutSec = 30
+
+
+function New-WinForgeEventLogReader {
+    # O leitor de um log do Windows (EventLogReader) com uma consulta XPath, do mais novo para o mais antigo. Separado
+    # para os testes simularem o Windows.
     param (
         [Parameter(Mandatory)][string]$LogName,
-        [Parameter(Mandatory)][string]$XPath,
-        [int]$MaxEvents = 3000
+        [Parameter(Mandatory)][string]$XPath
     )
 
     $query = New-Object System.Diagnostics.Eventing.Reader.EventLogQuery($LogName, [System.Diagnostics.Eventing.Reader.PathType]::LogName, $XPath)
     $query.ReverseDirection = $true
 
-    $reader = New-Object System.Diagnostics.Eventing.Reader.EventLogReader($query)
+    return (New-Object System.Diagnostics.Eventing.Reader.EventLogReader($query))
+}
+
+
+function Read-WinForgeEventRecords {
+    <#
+    Lê um log do Windows com uma consulta XPath, do mais novo para o mais antigo, até MaxEvents registros: ProviderName,
+    Id, Level, TimeCreated e RecordId e, com -Values, os valores de cada registro, como texto (o código de uma tela azul
+    vem nos valores, e não no texto do evento, que muda com o idioma do Windows). O texto do evento não é montado: é a
+    parte lenta (consulta as DLLs de mensagens de cada origem), e ninguém o usa. Log sem eventos devolve lista vazia;
+    falha de leitura é lançada.
+
+    Com prazo (TimeoutSeconds, para a leitura inteira; 30 segundos): o ReadEvent sem prazo espera o serviço de log sem
+    fim (o EvtNext com INFINITE), e um log com defeito deixava a tela, o relatório e o monitor parados. No prazo,
+    TimeoutException.
+    #>
+    param (
+        [Parameter(Mandatory)][string]$LogName,
+        [Parameter(Mandatory)][string]$XPath,
+        [int]$MaxEvents = 200,
+        [switch]$Values,
+        [int]$TimeoutSeconds = $script:WinForgeEventLogTimeoutSec
+    )
+
+    $limit = [TimeSpan]::FromSeconds([Math]::Max(1, $TimeoutSeconds))
+    $late = { New-Object System.TimeoutException (Get-WinForgeText 'o Windows não respondeu em {0} segundos' "$([int]$limit.TotalSeconds)") }
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $reader = New-WinForgeEventLogReader -LogName $LogName -XPath $XPath
     $events = New-Object System.Collections.Generic.List[object]
 
     try {
         while ($events.Count -lt $MaxEvents) {
-            $record = $reader.ReadEvent()
+            $left = $limit - $clock.Elapsed
+            if ($left -le [TimeSpan]::Zero) { throw (& $late) }
+
+            try {
+                $record = $reader.ReadEvent($left)
+            }
+            catch {
+                # O prazo esgotado chega como um erro do log (ERROR_TIMEOUT, no idioma do Windows): vira o tempo esgotado.
+                if ($clock.Elapsed.TotalMilliseconds -ge $limit.TotalMilliseconds - 250) { throw (& $late) }
+                throw
+            }
 
             if ($null -eq $record) { break }
 
             # Cada registro guarda um identificador do Windows: liberado já, e não quando o coletor de lixo passar.
             try {
-                $events.Add([PSCustomObject]@{ ProviderName = [string]$record.ProviderName; Id = [int]$record.Id; TimeCreated = $record.TimeCreated; RecordId = $record.RecordId })
+                $entry = [ordered]@{ ProviderName = [string]$record.ProviderName; Id = [int]$record.Id; Level = [int]$record.Level; TimeCreated = $record.TimeCreated; RecordId = $record.RecordId }
+                if ($Values) { $entry.Values = @(@($record.Properties) | ForEach-Object { [string]$_.Value }) }
+                $events.Add([PSCustomObject]$entry)
             }
             finally {
                 $record.Dispose()
@@ -2598,6 +2715,19 @@ function Read-WinForgeEventLog {
     # Sem a vírgula: com ela, a lista chegava a quem chama como um item só (uma lista dentro da lista), e a tela
     # contava um evento sem nome com o log vazio.
     return $events.ToArray()
+}
+
+
+function Read-WinForgeEventLog {
+    # Os eventos de um log para contar (Eventos críticos e o relatório): a origem, o ID, a hora e o número do registro,
+    # até 3000 (Read-WinForgeEventRecords, com o mesmo prazo).
+    param (
+        [Parameter(Mandatory)][string]$LogName,
+        [Parameter(Mandatory)][string]$XPath,
+        [int]$MaxEvents = 3000
+    )
+
+    return (Read-WinForgeEventRecords -LogName $LogName -XPath $XPath -MaxEvents $MaxEvents)
 }
 
 
@@ -2730,14 +2860,16 @@ function Show-WinForgeCriticalEvents {
             $result = New-WinForgeResult -Kind Ok -Detail (Get-WinForgeText 'nenhum problema sério; {0}' "$common")
         }
 
-        Write-WinForgeStatus -Type Info -Message (Get-WinForgeText '{0} nos últimos 7 dias, em {1}.' "$total" "$(Format-WinForgeCount -Count $groups.Count -One (Get-WinForgeText 'grupo') -Many (Get-WinForgeText 'grupos'))")
+        # O desligamento inesperado registra dois eventos (Kernel-Power 41 e EventLog 6008), que viram uma linha só, com a
+        # contagem do que tiver mais registros: os grupos contam essa linha uma vez (antes, "em 4 grupos" com 3 linhas).
+        $shutdown = @($summary | Where-Object { (Get-WinForgeEventCause -Provider $_.Provider -Id $_.Id) -eq "desligamento-inesperado" })
+        $groupCount = $groups.Count - [Math]::Max(0, $shutdown.Count - 1)
+
+        Write-WinForgeStatus -Type Info -Message (Get-WinForgeText '{0} nos últimos 7 dias, em {1}.' "$total" "$(Format-WinForgeCount -Count $groupCount -One (Get-WinForgeText 'grupo') -Many (Get-WinForgeText 'grupos'))")
 
         # Cada grupo numa linha que a janela também mostra no resumo: o de causa conhecida vira um aviso com a explicação;
-        # os outros, uma linha "origem (ID) : quantas vezes". O desligamento inesperado registra dois eventos (Kernel-Power
-        # 41 e EventLog 6008): os dois viram uma linha só, com a contagem do que tiver mais registros.
+        # os outros, uma linha "origem (ID) : quantas vezes".
         Write-WinForgeSection -Title (Get-WinForgeText 'Eventos por origem')
-
-        $shutdown = @($summary | Where-Object { (Get-WinForgeEventCause -Provider $_.Provider -Id $_.Id) -eq "desligamento-inesperado" })
         $shutdownShown = $false
 
         foreach ($item in $summary) {
@@ -2778,44 +2910,6 @@ function Show-WinForgeCriticalEvents {
 # ---------------------------------------------------------------------------
 # Telas azuis (Diagnóstico > Telas azuis) e teste de memória (Diagnóstico > Teste de memória)
 # ---------------------------------------------------------------------------
-
-function Read-WinForgeEventRecords {
-    # Como Read-WinForgeEventLog, com o nível e os valores de cada registro (Values, como texto): o código de uma tela
-    # azul vem nos valores, e não no texto do evento, que muda com o idioma do Windows.
-    param (
-        [Parameter(Mandatory)][string]$LogName,
-        [Parameter(Mandatory)][string]$XPath,
-        [int]$MaxEvents = 200
-    )
-
-    $query = New-Object System.Diagnostics.Eventing.Reader.EventLogQuery($LogName, [System.Diagnostics.Eventing.Reader.PathType]::LogName, $XPath)
-    $query.ReverseDirection = $true
-
-    $reader = New-Object System.Diagnostics.Eventing.Reader.EventLogReader($query)
-    $events = New-Object System.Collections.Generic.List[object]
-
-    try {
-        while ($events.Count -lt $MaxEvents) {
-            $record = $reader.ReadEvent()
-
-            if ($null -eq $record) { break }
-
-            try {
-                $values = @(@($record.Properties) | ForEach-Object { [string]$_.Value })
-                $events.Add([PSCustomObject]@{ ProviderName = [string]$record.ProviderName; Id = [int]$record.Id; Level = [int]$record.Level; TimeCreated = $record.TimeCreated; Values = $values })
-            }
-            finally {
-                $record.Dispose()
-            }
-        }
-    }
-    finally {
-        $reader.Dispose()
-    }
-
-    return $events.ToArray()
-}
-
 
 function Get-WinForgeBugCheckInfo {
     <#
@@ -2910,7 +3004,7 @@ function Get-WinForgeBlueScreens {
     $window = [int64]([TimeSpan]::FromDays($Days).TotalMilliseconds)
     $found = @()
 
-    $wer = @(Read-WinForgeEventRecords -LogName "System" -XPath "*[System[Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001 and TimeCreated[timediff(@SystemTime) <= $window]]]" | ForEach-Object { $_ })
+    $wer = @(Read-WinForgeEventRecords -LogName "System" -XPath "*[System[Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001 and TimeCreated[timediff(@SystemTime) <= $window]]]" -Values | ForEach-Object { $_ })
 
     foreach ($event in $wer) {
         # O primeiro valor é "0x0000009f (0x..., 0x..., ...)": o código vem antes do parêntese.
@@ -2920,7 +3014,7 @@ function Get-WinForgeBlueScreens {
         if ($match.Success) { $found += [PSCustomObject]@{ When = $event.TimeCreated; Code = [Convert]::ToUInt32($match.Groups[1].Value, 16) } }
     }
 
-    $power = @(Read-WinForgeEventRecords -LogName "System" -XPath "*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41 and TimeCreated[timediff(@SystemTime) <= $window]]]" | ForEach-Object { $_ })
+    $power = @(Read-WinForgeEventRecords -LogName "System" -XPath "*[System[Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41 and TimeCreated[timediff(@SystemTime) <= $window]]]" -Values | ForEach-Object { $_ })
 
     # Cada reinício inesperado (41), do mais antigo ao mais novo. BugcheckCode é o primeiro valor do evento; zero é um
     # desligamento sem tela azul (energia, botão), que só marca onde um reinício começa.
@@ -3097,6 +3191,13 @@ function Start-WinForgeMemoryTest {
 
             if ($last.Errors) {
                 Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Erros na memória causam telas azuis e travamentos. Leve o PC a um técnico ou troque o pente de memória com defeito (testando um pente de cada vez).')
+
+                # Com a memória acima da velocidade padrão (o perfil XMP/EXPO, como Sobre este PC deduz), o erro pode ser da
+                # velocidade, e não do pente: antes de trocar peças, desligar o perfil e testar de novo.
+                if ((Get-WinForgeExpoXmpState -MemoryModules @(Get-WinForgeCimOrNull -ClassName "Win32_PhysicalMemory")).State -eq "On") {
+                    Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'A memória roda acima da velocidade padrão (XMP/EXPO): antes de trocar um pente, desligue o XMP/EXPO na BIOS e faça o teste de novo, porque o erro pode ser dessa velocidade.')
+                }
+
                 Write-Host ""
             }
         }
@@ -3117,7 +3218,9 @@ function Start-WinForgeMemoryTest {
             $final = $(if ($null -ne $last -and ($last.Errors -or $recent)) { $null } else { New-WinForgeResult -Kind Skipped -Detail (Get-WinForgeText 'cancelado pelo usuário') -Title $title })
         }
         else {
-            $tool = Join-Path $env:SystemRoot "System32\mdsched.exe"
+            # Da pasta do Windows que o próprio Windows informa: aberto como Administrador, o programa de uma pasta que uma
+            # variável da conta (SystemRoot) aponta rodaria elevado.
+            $tool = (Get-WinForgeWindowsFolder) + "\System32\mdsched.exe"
 
             if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) { throw (Get-WinForgeText 'o Diagnóstico de Memória do Windows (mdsched.exe) não está neste Windows') }
 

@@ -1,4 +1,7 @@
-﻿# Ajustes do Windows orientados a dados: cada ajuste sabe se está aplicado (Test), guarda o valor original
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Ajustes do Windows orientados a dados: cada ajuste sabe se está aplicado (Test), guarda o valor original
 # antes de mudar (Capture/Apply) e consegue desfazer (Revert), mesmo sem backup (valores padrão do Windows).
 #
 # Atenção: scriptblocks criados com GetNewClosure() não enxergam variáveis $script: deste módulo.
@@ -761,6 +764,10 @@ function New-WinForgeTweak {
         [int]$MinBuild = 0,
         [int]$MaxBuild = 0,
 
+        # O recurso existe no Windows 10, saiu do Windows 11 e voltou numa atualização dele: a build do Windows 11 em que
+        # voltou (0 = sem limite). No Windows 11 de antes dela, o ajuste não aparece; no Windows 10, aparece.
+        [int]$Windows11MinBuild = 0,
+
         # Configuração que o Windows protege contra programas (UCPD): quando ele recusa, a tela diz onde mudar nas
         # Configurações. Shortcut (atalho da tabela de Shortcuts), Apply e Undo (o caminho, em cada sentido); com o sufixo 10,
         # o mesmo no Windows 10. Vazio nos demais ajustes.
@@ -793,6 +800,7 @@ function New-WinForgeTweak {
         NeedsReboot     = [bool]$NeedsReboot
         MinBuild        = $MinBuild
         MaxBuild        = $MaxBuild
+        Windows11MinBuild = $Windows11MinBuild
         Protected       = $Protected
         Warning         = $Warning
         Changes         = @($Changes)
@@ -810,6 +818,51 @@ function New-WinForgeTweak {
         Revert          = $Revert
         Test            = $Test
         Merge           = $Merge
+    }
+}
+
+
+function Test-WinForgeTweakProtectedPath {
+    # Os valores que só um Administrador grava: o HKLM e as políticas do usuário (HKCU\Software\Policies). O WinForge os
+    # desfaz com Administrador, e o original vem de um arquivo que qualquer programa da conta altera.
+    param ([AllowEmptyString()][string]$Path)
+
+    return ($Path -like "HKLM:*" -or $Path -like "HKCU:\Software\Policies\*")
+}
+
+
+function Test-WinForgeTweakOriginalUsable {
+    <#
+    Se o original guardado de um valor pode voltar ao registro ao desfazer. O backup fica em %LOCALAPPDATA%, onde qualquer
+    programa da conta escreve sem pedir Administrador, e o desfazer grava com Administrador. Fora dos valores protegidos
+    (Test-WinForgeTweakProtectedPath), o original volta como está: é o perfil da própria conta. Nos protegidos, só o que
+    um valor do catálogo pode ser: ausente, um número (DWORD ou QWORD) ou um texto curto. Um binário, uma lista, um texto
+    com variáveis (que um programa expandiria) ou um texto longo não vieram de uma captura do WinForge: valem os padrões do
+    Windows, como num backup sem original.
+    #>
+    param (
+        [AllowEmptyString()][string]$Path,
+        $Saved
+    )
+
+    if (-not (Test-WinForgeTweakProtectedPath -Path $Path)) { return $true }
+
+    $value = Get-WinForgeTweakField -Entry $Saved -Name "Value"
+    $exists = [bool](Get-WinForgeTweakField -Entry $Saved -Name "Exists" -Default ($null -ne $value))
+    $kind = [string](Get-WinForgeTweakField -Entry $Saved -Name "Kind" -Default "")
+
+    if (-not $exists -or $null -eq $value) { return $true }
+
+    try {
+        switch ($kind) {
+            { $_ -in @("", "DWord") } { [void](ConvertTo-WinForgeRegistryDWord -Value $value); return $true }
+            "QWord" { [void][int64]$value; return $true }
+            "String" { return ($value -is [string] -and $value.Length -le 260) }
+            default { return $false }
+        }
+    }
+    catch {
+        return $false
     }
 }
 
@@ -981,6 +1034,7 @@ function New-WinForgeRegistryTweak {
         [switch]$NeedsReboot,
         [int]$MinBuild = 0,
         [int]$MaxBuild = 0,
+        [int]$Windows11MinBuild = 0,
         [hashtable]$Protected = @{},
         [scriptblock]$AfterChange = $null,
 
@@ -1090,7 +1144,7 @@ function New-WinForgeRegistryTweak {
 
             $restored++
 
-            if ($savedByKey.ContainsKey($key)) {
+            if ($savedByKey.ContainsKey($key) -and (Test-WinForgeTweakOriginalUsable -Path $change.Path -Saved $savedByKey[$key])) {
                 Restore-WinForgeTweakRegistryValue -Path $change.Path -Name $change.Name -Saved $savedByKey[$key]
             }
             elseif ($null -eq $change.Default) {
@@ -1130,7 +1184,7 @@ function New-WinForgeRegistryTweak {
     return (New-WinForgeTweak -Id $Id -Category $Category -Name $Name -Description $Description `
             -Capture $capture -Apply $apply -Revert $revert -Test $test -Merge $merge `
             -Recommended:$Recommended -Cosmetic:$Cosmetic -Advanced:$Advanced -RestartExplorer:$RestartExplorer -Windows11Only:$Windows11Only `
-            -NeedsReboot:$NeedsReboot -MinBuild $MinBuild -MaxBuild $MaxBuild -Protected $Protected `
+            -NeedsReboot:$NeedsReboot -MinBuild $MinBuild -MaxBuild $MaxBuild -Windows11MinBuild $Windows11MinBuild -Protected $Protected `
             -RequiresAdmin:$requiresAdmin -UserScope:$userScope -Changes $changeList -OnByDefault:$OnByDefault)
 }
 
@@ -1277,8 +1331,10 @@ function Get-WinForgeTweakCatalog {
         -Changes @(@{ Path = $personalize; Name = "EnableTransparency"; Value = 0; Default = 1 }) `
         -AfterChange { Send-WinForgeSettingChange -Section "ImmersiveColorSet" }
 
+    # Os segundos no relógio existem no Windows 10; o Windows 11 os tirou e só os trouxe de volta no 22H2 (build 22621, na
+    # atualização de maio de 2023). No 21H2 (build 22000), o valor não faz nada.
     $catalog += New-WinForgeRegistryTweak -Id "show-seconds" -Category (Get-WinForgeText 'Barra de tarefas e Iniciar') -Name (Get-WinForgeText 'Mostrar segundos no relógio da barra de tarefas') `
-        -Description (Get-WinForgeText 'O relógio passa a mostrar os segundos; usa um pouco mais de processador.') -Cosmetic -RestartExplorer `
+        -Description (Get-WinForgeText 'O relógio passa a mostrar os segundos; usa um pouco mais de processador.') -Cosmetic -RestartExplorer -Windows11MinBuild 22621 `
         -Changes @(@{ Path = $advanced; Name = "ShowSecondsInSystemClock"; Value = 1 })
 
     $catalog += New-WinForgeRegistryTweak -Id "hide-widgets" -Category (Get-WinForgeText 'Barra de tarefas e Iniciar') -Name (Get-WinForgeText 'Desativar os Widgets') `
@@ -1291,10 +1347,11 @@ function Get-WinForgeTweakCatalog {
         } `
         -Changes @(@{ Path = "HKLM:\SOFTWARE\Policies\Microsoft\Dsh"; Name = "AllowNewsAndInterests"; Value = 0 })
 
-    # Do Windows 11 24H2 (build 26100) em diante, o Copilot é um aplicativo comum, fixado na barra como qualquer outro, e
-    # este botão não existe mais: o ajuste não faria nada.
+    # O botão do Copilot chegou ao Windows 11 22H2 (build 22621) na atualização de setembro de 2023; o 21H2 (build 22000)
+    # nunca o teve. Do Windows 11 24H2 (build 26100) em diante, o Copilot é um aplicativo comum, fixado na barra como
+    # qualquer outro, e este botão não existe mais. Fora dessas builds, o ajuste não faria nada.
     $catalog += New-WinForgeRegistryTweak -Id "hide-copilot" -Category (Get-WinForgeText 'Barra de tarefas e Iniciar') -Name (Get-WinForgeText 'Ocultar o botão do Copilot') `
-        -Description (Get-WinForgeText 'Tira o botão do Copilot da barra de tarefas; o aplicativo continua instalado.') -Cosmetic -RestartExplorer -Windows11Only -MaxBuild 26099 `
+        -Description (Get-WinForgeText 'Tira o botão do Copilot da barra de tarefas; o aplicativo continua instalado.') -Cosmetic -RestartExplorer -Windows11Only -MinBuild 22621 -MaxBuild 26099 `
         -Changes @(@{ Path = $advanced; Name = "ShowCopilotButton"; Value = 0; Default = 1 })
 
     # --- Personalização: barra de tarefas, área de trabalho, cores e tela de bloqueio ---------------------------------
@@ -1593,7 +1650,7 @@ function Get-WinForgeTweakCatalog {
             if ($null -ne $now -and [int]$now -eq 0) {
                 $restored++
 
-                if ($null -ne $entry) {
+                if ($null -ne $entry -and (Test-WinForgeTweakOriginalUsable -Path $power -Saved $entry)) {
                     Restore-WinForgeTweakRegistryValue -Path $power -Name "HiberbootEnabled" -Saved $entry
                 }
                 else {
@@ -1919,13 +1976,15 @@ function Test-WinForgeTweakAvailable {
     # falhou não esconde nada.
     $min = [int](Get-WinForgeTweakField -Entry $Tweak -Name "MinBuild" -Default 0)
     $max = [int](Get-WinForgeTweakField -Entry $Tweak -Name "MaxBuild" -Default 0)
+    $windows11Min = [int](Get-WinForgeTweakField -Entry $Tweak -Name "Windows11MinBuild" -Default 0)
 
-    if ($min -gt 0 -or $max -gt 0) {
+    if ($min -gt 0 -or $max -gt 0 -or $windows11Min -gt 0) {
         $build = Get-WinForgeWindowsBuild
 
         if ($build -ge 10240) {
             if ($min -gt 0 -and $build -lt $min) { return $false }
             if ($max -gt 0 -and $build -gt $max) { return $false }
+            if ($windows11Min -gt 0 -and $build -ge 22000 -and $build -lt $windows11Min) { return $false }
         }
     }
 
@@ -2455,20 +2514,27 @@ function Invoke-WinForgeTweakSet {
 # Ponto de restauração
 # ---------------------------------------------------------------------------
 
-function Get-WinForgeRestorePointSequence {
-    # Maior número de sequência entre os pontos existentes; 0 se não há nenhum; -1 se não foi possível consultar.
+function Get-WinForgeRestorePoints {
+    <#
+    Os pontos de restauração do Windows, pela classe SystemRestore do WMI (root/default, a mesma que o
+    Get-ComputerRestorePoint lê), com prazo, como as outras consultas ao WMI do WinForge: um WMI com defeito não prende a
+    criação do ponto nem o começo do Otimizar. Devolve Sequence (o maior número de sequência; 0 sem nenhum ponto; -1 sem
+    conseguir consultar) e Latest (quando o mais novo foi criado; $null sem pontos, sem consulta ou sem a data).
+    #>
     try {
-        $points = @(Get-ComputerRestorePoint -ErrorAction Stop)
-
-        if ($points.Count -eq 0) {
-            return 0
-        }
-
-        return [int](($points | Measure-Object -Property SequenceNumber -Maximum).Maximum)
+        $points = @(Get-CimInstance -Namespace "root/default" -ClassName "SystemRestore" -OperationTimeoutSec 15 -ErrorAction Stop | Where-Object { $null -ne $_ })
     }
     catch {
-        return -1
+        return [PSCustomObject]@{ Sequence = [int64]-1; Latest = $null }
     }
+
+    if ($points.Count -eq 0) {
+        return [PSCustomObject]@{ Sequence = [int64]0; Latest = $null }
+    }
+
+    $newest = $points | Sort-Object -Property { [int64]$_.SequenceNumber } -Descending | Select-Object -First 1
+
+    return [PSCustomObject]@{ Sequence = [int64]$newest.SequenceNumber; Latest = (ConvertFrom-WinForgeWmiDate -Value $newest.CreationTime) }
 }
 
 
@@ -2543,18 +2609,22 @@ function Test-WinForgeRestoreProtectionOffError {
 }
 
 
-function Get-WinForgeLatestRestorePointTime {
-    # Quando foi criado o ponto de restauração mais recente; $null se não há pontos ou não foi possível consultar.
+# Onde o intervalo original fica guardado durante a criação de um ponto: no registro do computador, que só os
+# Administradores alteram. Nas preferências (em %LOCALAPPDATA%), qualquer programa da conta poderia trocar o "original", e
+# o WinForge, como Administrador, o gravaria no registro do Windows.
+$script:WinForgeMachineKey = "HKLM:\SOFTWARE\WinForge"
+
+
+function Get-WinForgeRestoreFrequencyPending {
+    # O intervalo original guardado por uma criação de ponto em andamento (ou interrompida): Existed e Value; $null sem
+    # nenhum (ou sem leitura).
     try {
-        $points = @(Get-ComputerRestorePoint -ErrorAction Stop)
+        $item = Get-ItemProperty -LiteralPath $script:WinForgeMachineKey -ErrorAction Stop
+        $existed = Get-WinForgeJsonValue -Object $item -Name "RestorePointFrequencyExisted"
 
-        if ($points.Count -eq 0) {
-            return $null
-        }
+        if ($null -eq $existed) { return $null }
 
-        $latest = $points | Sort-Object -Property SequenceNumber -Descending | Select-Object -First 1
-
-        return (ConvertFrom-WinForgeWmiDate -Value $latest.CreationTime)
+        return [PSCustomObject]@{ Existed = ([int]$existed -eq 1); Value = (Get-WinForgeJsonValue -Object $item -Name "RestorePointFrequencyValue") }
     }
     catch {
         return $null
@@ -2562,30 +2632,79 @@ function Get-WinForgeLatestRestorePointTime {
 }
 
 
+function Save-WinForgeRestoreFrequencyPending {
+    # Guarda o intervalo original (Existed e Value) na chave do WinForge no registro do computador. Um original que não é
+    # um número (gravado à mão) fica sem o valor: ao voltar, vale o limite padrão. Devolve se conseguiu.
+    param ([Parameter(Mandatory)]$Saved)
+
+    try {
+        if (-not (Test-Path -LiteralPath $script:WinForgeMachineKey)) { [void](New-Item -Path $script:WinForgeMachineKey -Force -ErrorAction Stop) }
+
+        $number = 0
+        $numeric = ($Saved.Existed -and [int]::TryParse([string]$Saved.Value, [ref]$number))
+
+        [void](New-ItemProperty -LiteralPath $script:WinForgeMachineKey -Name "RestorePointFrequencyExisted" -Value $(if ($Saved.Existed) { 1 } else { 0 }) -PropertyType DWord -Force -ErrorAction Stop)
+
+        if ($numeric) { [void](New-ItemProperty -LiteralPath $script:WinForgeMachineKey -Name "RestorePointFrequencyValue" -Value $number -PropertyType DWord -Force -ErrorAction Stop) }
+        else { Remove-ItemProperty -LiteralPath $script:WinForgeMachineKey -Name "RestorePointFrequencyValue" -ErrorAction SilentlyContinue }
+
+        return $true
+    }
+    catch {
+        Write-Verbose "Limite de pontos de restauração: $($_.Exception.Message)"
+        return $false
+    }
+}
+
+
+function Clear-WinForgeRestoreFrequencyPending {
+    # Tira o intervalo guardado e, vazia, a chave do WinForge no registro do computador. Não falha.
+    try {
+        Remove-ItemProperty -LiteralPath $script:WinForgeMachineKey -Name "RestorePointFrequencyExisted", "RestorePointFrequencyValue" -ErrorAction SilentlyContinue
+        $key = Get-Item -LiteralPath $script:WinForgeMachineKey -ErrorAction Stop
+
+        if ($key.ValueCount -eq 0 -and $key.SubKeyCount -eq 0) { Remove-Item -LiteralPath $script:WinForgeMachineKey -Force -ErrorAction Stop }
+    }
+    catch {
+        Write-Verbose "Limite de pontos de restauração: $($_.Exception.Message)"
+    }
+}
+
+
+function Restore-WinForgePendingRestorePointFrequency {
+    # O limite que ficou em zero numa criação interrompida (o WinForge fechado no meio) volta ao original guardado. Sem
+    # nada guardado, não faz nada. A desinstalação também chama.
+    $pending = Get-WinForgeRestoreFrequencyPending
+    if ($null -ne $pending) { [void](Restore-WinForgeRestorePointFrequency -Saved $pending) }
+}
+
+
 function Set-WinForgeRestorePointFrequency {
     <#
     Troca o intervalo mínimo entre pontos de restauração (SystemRestorePointCreationFrequency, em minutos; 0 = sem
     limite). Devolve o que havia antes (Existed e Value), para Restore-WinForgeRestorePointFrequency, ou $null quando não
-    deu para trocar (aí o limite do Windows continua valendo). O original fica anotado nas preferências até voltar: se o
-    WinForge for fechado no meio da criação, o próximo ponto pedido devolve o limite, em vez de deixá-lo em zero.
+    deu para trocar (aí o limite do Windows continua valendo). O original fica guardado na chave do WinForge no registro
+    do computador até voltar: se o WinForge for fechado no meio da criação, o próximo ponto pedido (ou a desinstalação)
+    devolve o limite, em vez de deixá-lo em zero.
     #>
     param ([int]$Value)
 
     $key = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore"
     $name = "SystemRestorePointCreationFrequency"
+    $savedNow = $false
 
     try {
         # Uma troca que ficou pela metade (o WinForge fechado no meio) já guardou o original de verdade: o valor de agora
         # é o zero que ela deixou.
-        $pending = Get-WinForgeSetting -Name "RestorePointFrequencySaved" -Default $null
+        $pending = Get-WinForgeRestoreFrequencyPending
 
         if ($null -ne $pending) {
-            $saved = [PSCustomObject]@{ Existed = [bool](Get-WinForgeJsonValue -Object $pending -Name "Existed" -Default $false); Value = (Get-WinForgeJsonValue -Object $pending -Name "Value" -Default $null) }
+            $saved = $pending
         }
         else {
             $current = Get-ItemProperty -LiteralPath $key -Name $name -ErrorAction SilentlyContinue
             $saved = [PSCustomObject]@{ Existed = ($null -ne $current); Value = $(if ($null -ne $current) { $current.$name } else { $null }) }
-            [void](Set-WinForgeSetting -Name "RestorePointFrequencySaved" -Value @{ Existed = $saved.Existed; Value = $saved.Value })
+            $savedNow = Save-WinForgeRestoreFrequencyPending -Saved $saved
         }
 
         [void](New-ItemProperty -LiteralPath $key -Name $name -Value $Value -PropertyType DWord -Force -ErrorAction Stop)
@@ -2593,6 +2712,8 @@ function Set-WinForgeRestorePointFrequency {
         return $saved
     }
     catch {
+        # Sem a troca, o original guardado agora não tem o que devolver.
+        if ($savedNow) { Clear-WinForgeRestoreFrequencyPending }
         Write-Verbose "Limite de pontos de restauração: $($_.Exception.Message)"
         return $null
     }
@@ -2614,7 +2735,7 @@ function Restore-WinForgeRestorePointFrequency {
         if ($valid) { [void](New-ItemProperty -LiteralPath $key -Name $name -Value $number -PropertyType DWord -Force -ErrorAction Stop) }
         elseif ($null -ne (Get-ItemProperty -LiteralPath $key -Name $name -ErrorAction SilentlyContinue)) { Remove-ItemProperty -LiteralPath $key -Name $name -ErrorAction Stop }
 
-        [void](Set-WinForgeSetting -Name "RestorePointFrequencySaved" -Value $null)
+        Clear-WinForgeRestoreFrequencyPending
 
         return $true
     }
@@ -2656,7 +2777,7 @@ function New-WinForgeRestorePoint {
         return (New-WinForgeResult -Kind Warning -Detail (Get-WinForgeText 'não criado; desligado por uma política deste PC') -Title (Get-WinForgeText 'Criar ponto de restauração') -Data @{ NotCreated = $true; Policy = $true })
     }
 
-    $before = Get-WinForgeRestorePointSequence
+    $before = (Get-WinForgeRestorePoints).Sequence
     $checkpointWarning = $null
     $frequency = $null
 
@@ -2665,8 +2786,7 @@ function New-WinForgeRestorePoint {
     }
     else {
         # O limite que ficou em zero numa criação interrompida volta ao original agora.
-        $pending = Get-WinForgeSetting -Name "RestorePointFrequencySaved" -Default $null
-        if ($null -ne $pending) { [void](Restore-WinForgeRestorePointFrequency -Saved $pending) }
+        Restore-WinForgePendingRestorePointFrequency
     }
 
     try {
@@ -2697,7 +2817,9 @@ function New-WinForgeRestorePoint {
         if ($null -ne $frequency) { [void](Restore-WinForgeRestorePointFrequency -Saved $frequency) }
     }
 
-    $after = Get-WinForgeRestorePointSequence
+    # A lista de depois, lida uma vez: o número do ponto novo e, sem ele, a data do mais novo.
+    $points = Get-WinForgeRestorePoints
+    $after = $points.Sequence
     $warningText = (@($checkpointWarning) | ForEach-Object { [string]$_ }) -join " "
 
     if ($before -ge 0 -and $after -gt $before) {
@@ -2709,7 +2831,7 @@ function New-WinForgeRestorePoint {
     if (-not [string]::IsNullOrWhiteSpace($warningText) -or ($before -ge 0 -and $after -eq $before)) {
         # O Windows cria no máximo um ponto por dia. Com um ponto de menos de 24 horas já existindo, a rede de segurança
         # está lá: não é um problema, e não deve aparecer como ressalva na manutenção nem no Início.
-        $latestTime = Get-WinForgeLatestRestorePointTime
+        $latestTime = $points.Latest
 
         if ($null -ne $latestTime) {
             $age = (Get-Date) - $latestTime
@@ -2775,7 +2897,9 @@ function Request-WinForgeRestorePoint {
 
     if (Confirm-WinForgeAction (Get-WinForgeText 'A Proteção do Sistema está desligada. Ligá-la (usa um pouco do disco) e criar o ponto?') -DefaultKey $(if ($ProtectionDefaultYes) { "S" } else { "N" }) -YesLabel (Get-WinForgeText 'Ligar e criar') -NoLabel (Get-WinForgeText 'Agora não')) {
         try {
-            Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction Stop
+            # A unidade do Windows pelo próprio Windows (Get-WinForgeSystemDrive): a variável SystemDrive pode vir da conta, e
+            # a proteção seria ligada noutro disco, sem o ponto sair.
+            Enable-ComputerRestore -Drive "$(Get-WinForgeSystemDrive)\" -ErrorAction Stop
             Write-WinForgeStatus -Type Success -Message (Get-WinForgeText 'Proteção do Sistema ativada.')
             $result = New-WinForgeRestorePoint -Description $Description -IgnoreFrequency:$IgnoreFrequency
         }
@@ -2835,7 +2959,7 @@ function Invoke-WinForgeRestorePoint {
 
             # O título da faixa diz o que aconteceu; o motivo vem embaixo (desligado, política, recusa do Windows).
             if (-not [string]::IsNullOrWhiteSpace($why) -and $why -ne [string]$reason) {
-                $note = "$($why.Substring(0, 1).ToUpperInvariant())$($why.Substring(1))."
+                $note = "$(ConvertTo-WinForgeHeadline -Text $why)."
                 $result = Set-WinForgeResultView -Result $result -Headline (Get-WinForgeText 'O ponto de restauração não foi criado') -Note $note
             }
         }
@@ -3450,14 +3574,30 @@ function Invoke-WinForgeTweakProfile {
 # Exportar e importar ajustes
 # ---------------------------------------------------------------------------
 
-function Get-WinForgeTweakExportFolder {
-    $documents = [Environment]::GetFolderPath("MyDocuments")
-
-    if ([string]::IsNullOrWhiteSpace($documents)) {
-        $documents = Get-WinForgeDataPath
+function Get-WinForgeTweakDocumentsFolder {
+    <#
+    A pasta Documentos de quem usa o PC, onde a exportação fica e a importação procura. Com o WinForge elevado pela conta de
+    outro Administrador, a dessa pessoa (Get-WinForgeInteractiveUserFolder): a da conta do WinForge é de outra pessoa, o
+    Explorador da sessão não a abre (o Mostrar daria acesso negado) e a importação procuraria os arquivos noutro lugar.
+    Sem ler a pasta dela, a da conta do WinForge; "" sem nenhuma.
+    #>
+    if ([bool](Get-WinForgeTweakField -Entry (Get-WinForgeSessionInfo) -Name "UserMismatch" -Default $false)) {
+        $person = [string](Get-WinForgeInteractiveUserFolder -Name "Documents")
+        if ($person) { return $person }
     }
 
-    return (Join-Path $documents "WinForge")
+    return [string][Environment]::GetFolderPath("MyDocuments")
+}
+
+
+function Get-WinForgeTweakExportFolder {
+    param ([AllowEmptyString()][string]$Documents = (Get-WinForgeTweakDocumentsFolder))
+
+    if ([string]::IsNullOrWhiteSpace($Documents)) {
+        $Documents = Get-WinForgeDataPath
+    }
+
+    return (Join-Path $Documents "WinForge")
 }
 
 
@@ -3466,10 +3606,13 @@ function Format-WinForgeTweakExportFolder {
     # tela, quando é a pasta de sempre; senão, o caminho inteiro.
     param (
         [Parameter(Mandatory)][string]$Folder,
-        [string]$Documents = [Environment]::GetFolderPath("MyDocuments")
+        [string]$Documents = (Get-WinForgeTweakDocumentsFolder)
     )
 
-    if (-not [string]::IsNullOrWhiteSpace($Documents) -and $Folder -eq [System.IO.Path]::Combine($Documents, "WinForge")) {
+    # As barras não decidem: a pasta da pessoa vem do registro dela, e a da exportação, do Join-Path.
+    $same = { param ($Path) return ([string]$Path -replace '[\\/]+', '\').TrimEnd('\') }
+
+    if (-not [string]::IsNullOrWhiteSpace($Documents) -and (& $same $Folder) -eq (& $same ([System.IO.Path]::Combine($Documents, "WinForge")))) {
         return "$(Get-WinForgeText 'Documentos')\WinForge"
     }
 
@@ -3593,7 +3736,8 @@ function Export-WinForgeTweaks {
                 -Headline (Get-WinForgeText 'Nenhum ajuste para exportar') -Note (Get-WinForgeText 'Nenhum ajuste do WinForge está aplicado neste PC.')
         }
         else {
-            $folder = Get-WinForgeTweakExportFolder
+            $documents = Get-WinForgeTweakDocumentsFolder
+            $folder = Get-WinForgeTweakExportFolder -Documents $documents
             [void](New-Item -ItemType Directory -Path $folder -Force -ErrorAction Stop)
 
             $name = (Get-WinForgeText 'WinForge-ajustes-{0}.json' "$((Get-Date).ToString('yyyy-MM-dd-HHmm', [System.Globalization.CultureInfo]::InvariantCulture))")
@@ -3606,7 +3750,7 @@ function Export-WinForgeTweaks {
             Write-WinForgeKeyValue -Label (Get-WinForgeText 'Arquivo') -Value $path
             Write-Host ""
             Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Copie o arquivo para o outro PC e, nele, use Ajustes do Windows > Importar ajustes.')
-            $where = Format-WinForgeTweakExportFolder -Folder $folder
+            $where = Format-WinForgeTweakExportFolder -Folder $folder -Documents $documents
             $final = Set-WinForgeResultView -Result (New-WinForgeResult -Kind Ok -Detail (Get-WinForgeText '{0} para {1}' "$exported" "$where") -Title $title) -Headline $exported `
                 -Note (Get-WinForgeText 'Salvo em {0}. No outro PC, use Ajustes do Windows > Importar ajustes.' "$where")
             Write-Host ""
@@ -3628,6 +3772,32 @@ function Export-WinForgeTweaks {
     }
 
     Exit-WinForgeAction -Result $final
+}
+
+
+function Get-WinForgeTweakImportPathProblem {
+    <#
+    O que impede ler o arquivo digitado em Importar ajustes > Outro arquivo, numa frase, ou "" quando ele serve. Um caminho
+    sem a unidade ("ajustes.json", ".\ajustes.json", "\ajustes.json", "D:ajustes.json") seria procurado a partir da pasta
+    em que o WinForge roda (a System32, com Administrador), e não onde a pessoa pensou; uma pasta não é o arquivo.
+    #>
+    param ([AllowEmptyString()][string]$Path)
+
+    $complete = ($Path -match '^[A-Za-z]:[\\/]' -or $Path -match '^[\\/]{2}[^\\/]' -or ([System.IO.Path]::DirectorySeparatorChar -eq '/' -and $Path.StartsWith('/')))
+
+    if (-not $complete) {
+        return (Get-WinForgeText 'Informe o caminho completo do arquivo, com a unidade (por exemplo, D:\WinForge-ajustes.json): {0}' "$Path")
+    }
+
+    if (Test-Path -LiteralPath $Path -PathType Container) {
+        return (Get-WinForgeText 'Isso é uma pasta; informe o arquivo exportado (.json) que está nela: {0}' "$Path")
+    }
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        return (Get-WinForgeText 'O arquivo não foi encontrado: {0}' "$Path")
+    }
+
+    return ""
 }
 
 
@@ -3737,8 +3907,19 @@ function Import-WinForgeTweaks {
         $path = ""
 
         if ($answer -ieq "O") {
-            # Colado do Explorador ("Copiar como caminho") vem entre aspas; %USERPROFILE% e afins valem.
-            $path = [Environment]::ExpandEnvironmentVariables((Read-WinForgeText -Message (Get-WinForgeText 'Caminho completo do arquivo .json')).Trim().Trim('"', "'"))
+            # Colado do Explorador ("Copiar como caminho") vem entre aspas; %USERPROFILE% e afins valem. Um caminho que não
+            # serve (sem a unidade, uma pasta, um arquivo que não existe) é perguntado de novo, até três vezes, com o motivo;
+            # em branco cancela, como no Verificar uma pasta.
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+                $typed = [Environment]::ExpandEnvironmentVariables(([string](Read-WinForgeText -Message (Get-WinForgeText 'Caminho completo do arquivo .json'))).Trim().Trim('"', "'"))
+                if ([string]::IsNullOrWhiteSpace($typed)) { break }
+
+                $problem = Get-WinForgeTweakImportPathProblem -Path $typed
+                if (-not $problem) { $path = $typed; break }
+
+                if ($attempt -eq 3) { throw $problem }
+                Write-WinForgeStatus -Type Warning -Message $problem
+            }
         }
         elseif ($answer -match "^[0-9]+$" -and [int]$answer -ge 1 -and [int]$answer -le $files.Count) {
             $path = $files[[int]$answer - 1].FullName
@@ -3991,7 +4172,7 @@ function Invoke-WinForgeTweakToggle {
 
             # O título diz que o recurso ficou como estava; a frase, o motivo, legível como no resumo.
             $why = (ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message)).Trim()
-            if ($why) { $why = "$($why.Substring(0, 1).ToUpperInvariant())$($why.Substring(1))" }
+            $why = ConvertTo-WinForgeHeadline -Text $why
             if ($why -and $why -notmatch '[.!?]$') { $why = "$why." }
             [void](Set-WinForgeResultView -Result $final -Headline (Get-WinForgeText '{0}: nada mudou' "$feature") -Note $why)
         }
@@ -4333,27 +4514,12 @@ function Undo-WinForgeChoiceChange {
 }
 
 
-function Get-WinForgeAccentTaskbarGaps {
-    <#
-    O que falta para a cor de destaque pintar o Iniciar e a barra de tarefas: o modo escuro do Windows (as Configurações só
-    deixam ligar a cor ali com ele; com o modo claro, a opção fica cinza) e a própria opção. Devolve os nomes das chaves da
-    Personalização que faltam, na ordem da lista; vazio quando não falta nada.
-    #>
-    $personalize = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
-    $gaps = @()
+function Test-WinForgeSystemDarkMode {
+    # O Windows no modo escuro (o modo do Windows, e não o dos aplicativos): só com ele a cor de destaque pinta o Iniciar e
+    # a barra de tarefas; com o modo claro, as Configurações deixam a opção cinza. Sem o valor, o Windows está no modo claro.
+    $system = Get-WinForgeRegistryValueOrNull -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" -Name "SystemUsesLightTheme"
 
-    # Sem o valor, o Windows está no modo claro.
-    $system = Get-WinForgeRegistryValueOrNull -Path $personalize -Name "SystemUsesLightTheme"
-    if ($null -eq $system -or [int]$system -ne 0) {
-        $gaps += [string](Get-WinForgeTweakField -Entry (Get-WinForgeTweakById -Id "dark-mode") -Name "Feature" -Default (Get-WinForgeText 'Modo escuro'))
-    }
-
-    $prevalence = Get-WinForgeRegistryValueOrNull -Path $personalize -Name "ColorPrevalence"
-    if ($null -eq $prevalence -or [int]$prevalence -ne 1) {
-        $gaps += [string](Get-WinForgeTweakField -Entry (Get-WinForgeTweakById -Id "accent-taskbar") -Name "Feature" -Default (Get-WinForgeText 'Cor de destaque no Iniciar e na barra de tarefas'))
-    }
-
-    return @($gaps)
+    return ($null -ne $system -and [int]$system -eq 0)
 }
 
 
@@ -4362,12 +4528,10 @@ function Get-WinForgeTweakApplyHint {
     # modo escuro do Windows. Vazio quando não falta nada.
     param ([Parameter(Mandatory)]$Tweak)
 
-    if ([string]$Tweak.Id -ne "accent-taskbar") { return "" }
+    if ([string]$Tweak.Id -ne "accent-taskbar" -or (Test-WinForgeSystemDarkMode)) { return "" }
 
     $dark = [string](Get-WinForgeTweakField -Entry (Get-WinForgeTweakById -Id "dark-mode") -Name "Feature" -Default (Get-WinForgeText 'Modo escuro'))
-    if (@(Get-WinForgeAccentTaskbarGaps) -contains $dark) { return (Get-WinForgeText 'Só aparece com o {0}: ative-o também, aqui na Personalização.' "$($dark)") }
-
-    return ""
+    return (Get-WinForgeText 'Só aparece com o {0}: ative-o também, aqui na Personalização.' "$($dark)")
 }
 
 
@@ -4545,9 +4709,9 @@ function Set-WinForgeKeyboardLanguageHotkey {
             [void](Add-WinForgeChange -Action $title -Text ([string]$chosen.Label) -Undo @{ Kind = "keyboard-hotkeys"; Before = $before; After = $after })
 
             # Na janela, o título diz a escolha ("Nenhuma", sozinho, não diria nada); a frase, o que ela faz.
-            $what = [string]$chosen.Description
+            $what = ConvertTo-WinForgeHeadline -Text ([string]$chosen.Description)
             [void](Set-WinForgeResultView -Result $final -Headline $(if ($chosen.Language -eq "3") { (Get-WinForgeText 'Nenhuma tecla troca o idioma') } else { [string]$chosen.Label }) `
-                    -Note "$($what.Substring(0, 1).ToUpperInvariant())$($what.Substring(1)).")
+                    -Note $(if ($what) { "$what." } else { "" }))
         }
     }
     catch {

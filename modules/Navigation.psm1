@@ -1,4 +1,7 @@
-﻿# Navegação: a única tabela com as páginas e ações do WinForge. A barra lateral da janela e os menus do console
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Navegação: a única tabela com as páginas e ações do WinForge. A barra lateral da janela e os menus do console
 # leem daqui, então a ordem e os nomes nunca ficam diferentes entre as duas interfaces.
 #
 # Ordem das páginas: primeiro o caminho guiado (Manutenção); depois as ferramentas manuais na sequência natural de
@@ -174,7 +177,7 @@ function Get-WinForgeNavigation {
             -Description (Get-WinForgeText 'Antivírus, assinaturas, firewall e ameaças ativas') -Detail (Get-WinForgeText 'Antivírus, assinaturas, firewall, atualizações pendentes e ameaças ativas') -Command "Show-WinForgeSecurityStatus"),
         (New-WinForgeNavItem -Id "security.audit" -Label (Get-WinForgeText 'Auditoria de segurança') -Group (Get-WinForgeText 'Proteção') `
             -Description (Get-WinForgeText 'Senhas, acesso remoto, criptografia e mais, com uma nota') -Detail (Get-WinForgeText 'Além do antivírus e do firewall, confere senhas, acesso remoto e criptografia, e dá uma nota') -Command "Show-WinForgeSecurityAudit" `
-            -Keywords (Get-WinForgeText 'nota uac smartscreen bitlocker criptografia secure boot remota rdp convidado senha entrada automática')),
+            -Keywords (Get-WinForgeText 'nota uac smartscreen bitlocker criptografia secure boot remota rdp convidado senha entrada automática exclusões exceções')),
         (New-WinForgeNavItem -Id "security.bitlocker-key" -Label (Get-WinForgeText 'Chave de recuperação do BitLocker') -Group (Get-WinForgeText 'Proteção') -Admin `
             -Keywords (Get-WinForgeText 'bitlocker chave recuperação criptografia bloqueado recovery key 48 números') `
             -Description (Get-WinForgeText 'Se o disco está criptografado; guarda a chave fora do PC') -Detail (Get-WinForgeText 'Mostra se o disco está criptografado e guarda uma cópia da chave fora do PC') -Command "Show-WinForgeBitLockerKey"),
@@ -252,7 +255,7 @@ function Get-WinForgeNavigation {
             -Description (Get-WinForgeText 'Abre o Gerenciador de Tarefas do Windows') -Detail (Get-WinForgeText 'Abre o Gerenciador de Tarefas do Windows; os gráficos de uso ficam na aba Desempenho') -Shortcut "TaskManager")
     )
 
-    $pages += New-WinForgeNavPage -Id "repair" -Title (Get-WinForgeText 'Reparo') -Summary (Get-WinForgeText 'Conserte o Windows e o disco, e mantenha a unidade em forma.') -Items @(
+    $pages += New-WinForgeNavPage -Id "repair" -Title (Get-WinForgeText 'Reparo') -Summary (Get-WinForgeText 'Conserte o Windows, o disco, os dispositivos e a impressão.') -Items @(
         (New-WinForgeNavItem -Id "repair.dism-sfc" -Label (Get-WinForgeText 'Reparar o Windows (DISM + SFC)') -ButtonText (Get-WinForgeText 'Reparar') -Group (Get-WinForgeText 'Arquivos do Windows') -Admin -Accent `
             -Keywords (Get-WinForgeText 'corrigir consertar arquivos corrompidos corrupção erro windows travando instável tela azul') `
             -Description (Get-WinForgeText 'Conserta arquivos do Windows; leva de 20 a 60 minutos') -Detail (Get-WinForgeText 'Conserta arquivos danificados do Windows; costuma levar de 20 a 60 minutos e não apaga nada seu') -Command "Invoke-WinForgeDismAndSfc"),
@@ -313,7 +316,7 @@ function Get-WinForgeNavigation {
     )
 
     $pages += New-WinForgeNavPage -Id "software" -Title (Get-WinForgeText 'Programas') -Summary (Get-WinForgeText 'Instale, remova e organize o que roda no PC.') -Items @(
-        (New-WinForgeNavItem -Id "software.essentials" -Label (Get-WinForgeText 'Instalar programas essenciais') -ButtonText (Get-WinForgeText 'Escolher programas') -Group (Get-WinForgeText 'Instalar e remover') -Accent `
+        (New-WinForgeNavItem -Id "software.essentials" -Label (Get-WinForgeText 'Instalar programas essenciais') -ButtonText (Get-WinForgeText 'Escolher') -Group (Get-WinForgeText 'Instalar e remover') -Accent `
             -Keywords (Get-WinForgeText 'instalar baixar navegador chrome firefox 7zip 7-zip vlc pdf acrobat libreoffice zoom git aplicativos discord steam vscode code python node nodejs java jdk powershell notepad everything powertoys') `
             -Description (Get-WinForgeText 'Navegadores, leitor de PDF, 7-Zip, VLC e outros comuns') -Detail (Get-WinForgeText 'Escolha numa lista de programas comuns, como navegadores, leitor de PDF, 7-Zip e VLC') -Command "Install-WinForgeEssentialSoftware"),
         (New-WinForgeNavItem -Id "software.find" -Label (Get-WinForgeText 'Buscar e instalar programas') -Group (Get-WinForgeText 'Instalar e remover') `
@@ -423,7 +426,7 @@ function Get-WinForgeNavigation {
             -Keywords (Get-WinForgeText 'cor accent azul verde roxo vermelho rosa laranja cinza automática colorir') `
             -Description (Get-WinForgeText 'Abre as Cores do Windows, onde se escolhe a cor') -Detail (Get-WinForgeText 'Abre nas Configurações do Windows as Cores, onde se escolhe a cor de destaque') -Shortcut "Colors"),
         (New-WinForgeNavItem -Id "personalize.lock-screen" -Label (Get-WinForgeText 'Tela de bloqueio do Windows') -ListCategory (Get-WinForgeText 'Tela de bloqueio') `
-            -Keywords (Get-WinForgeText 'imagem foto destaque do windows spotlight bloqueio lock screen') `
+            -Keywords (Get-WinForgeText 'imagem foto destaque do windows spotlight tela de bloqueio lock screen') `
             -Description (Get-WinForgeText 'Abre a tela de bloqueio: a imagem e o que aparece nela') -Detail (Get-WinForgeText 'Abre nas Configurações do Windows a tela de bloqueio: a imagem e o que aparece nela') -Shortcut "LockScreen"),
         (New-WinForgeNavItem -Id "personalize.settings" -Label (Get-WinForgeText 'Personalização do Windows') `
             -Keywords (Get-WinForgeText 'papel de parede tela de fundo temas fonte wallpaper') `
@@ -552,11 +555,16 @@ $script:WinForgeSearchPageIndex = $null
 $script:WinForgeSearchVocabulary = $null
 $script:WinForgeSearchCorrections = @{}
 $script:WinForgeSearchSynonymMap = $null
+$script:WinForgeSearchDisplayWords = $null
 
 # Uma busca usa no máximo estes caracteres e palavras: um texto colado por engano não trava a janela. O nome e a descrição
 # mais longos da janela, juntos, têm menos de 170 caracteres.
 $script:WinForgeSearchMaxLength = 200
 $script:WinForgeSearchMaxWords = 8
+
+# As correções de digitação guardadas (Get-WinForgeSearchCorrection): cada palavra desconhecida digitada, letra a letra,
+# vira uma. Passado o limite, a lista recomeça: a janela pode ficar aberta dias sem a memória crescer.
+$script:WinForgeSearchMaxCorrections = 500
 
 # O que o caminho recomendado de uma página ganha quando a busca acha a página pelo nome: com a palavra no nome ou nas
 # palavras-chave dele, ele passa as outras ações que começam com ela (17); fica sempre abaixo de um nome exato (36 ou mais).
@@ -713,7 +721,7 @@ $script:WinForgeSearchTweakKeywords = @{
     "hidden-files"         = (Get-WinForgeText 'ocultos ocultas escondidos escondidas invisiveis pastas')
     "taskbar-left"         = (Get-WinForgeText 'iniciar alinhar centralizar windows 11')
     "classic-context-menu" = (Get-WinForgeText 'botao direito mostrar mais opcoes windows 11')
-    "dark-mode"            = (Get-WinForgeText 'dark mode theme tema escuro noite aparencia cores')
+    "dark-mode"            = (Get-WinForgeText 'dark mode theme tema escuro noite aparencia cores modo claro tema claro light mode')
     "no-transparency"      = (Get-WinForgeText 'efeitos acrilico visual leve desempenho')
     "show-seconds"         = (Get-WinForgeText 'hora relogio')
     "hide-widgets"         = (Get-WinForgeText 'noticias clima painel windows 11')
@@ -906,7 +914,8 @@ function New-WinForgeSearchEntry {
 
 function Get-WinForgeSearchSections {
     # Partes de uma página que a busca acha pelo nome, além das ações: a Aparência de Sobre o WinForge é um quadro da
-    # página, e não uma ação, mas é o que a pessoa procura com "tema" ou "modo escuro".
+    # página, e não uma ação, mas é o que a pessoa procura com "tema" ou "modo escuro"; a Saúde do PC é o cartão do alto do
+    # Início, com a nota de saúde, o que a pessoa procura com "nota de saúde" ou "estado do pc".
     return @(
         [PSCustomObject]@{
             Id          = "appearance"
@@ -914,6 +923,13 @@ function Get-WinForgeSearchSections {
             Label       = (Get-WinForgeText 'Aparência do WinForge')
             Description = (Get-WinForgeText 'Claro, escuro ou automático, acompanhando o tema do Windows')
             Keywords    = (Get-WinForgeText 'tema modo escuro claro noturno cores automatico')
+        }
+        [PSCustomObject]@{
+            Id          = "health"
+            PageId      = "home"
+            Label       = (Get-WinForgeText 'Saúde do PC')
+            Description = (Get-WinForgeText 'A nota de 0 a 100, o que pesa nela e o que fazer')
+            Keywords    = (Get-WinForgeText 'nota de saude estado do pc pontuacao resumo')
         }
     )
 }
@@ -995,9 +1011,13 @@ function Get-WinForgeSearchIndex {
             }
         }
 
+        # A página de cada parte, entre as que a busca abre: o Início não está na tabela de navegação (Get-WinForgeNavPage).
+        $pages = @{}
+        foreach ($page in (Get-WinForgeSearchPageIndex)) { $pages[[string]$page.Id] = $page }
+
         foreach ($section in (Get-WinForgeSearchSections)) {
             $order++
-            $page = Get-WinForgeNavPage -Id $section.PageId
+            $page = $pages[[string]$section.PageId]
 
             if ($null -eq $page) { continue }
 
@@ -1027,6 +1047,7 @@ function Get-WinForgeSearchIndex {
         $script:WinForgeSearchAllText = (@($all | ForEach-Object { $_.All }) -join "")
         $script:WinForgeSearchVocabulary = $null
         $script:WinForgeSearchCorrections = @{}
+        $script:WinForgeSearchDisplayWords = $null
     }
 
     return $script:WinForgeSearchEntries
@@ -1120,7 +1141,8 @@ function Get-WinForgeSearchCorrection {
     sobrando, faltando ou invertida com a vizinha (2 nas palavras de 9 letras ou mais). A palavra do índice pode ser maior
     (quem ainda está digitando: "atualisa" acha "atualizar"), mas só 1 letra menor, e só nas palavras de 8 letras ou mais:
     "filmes" não vira "files" nem "carregador" vira "carregar". Empate: a palavra mais usada no índice. Vazio quando
-    nenhuma serve. A resposta de cada palavra fica guardada até o índice mudar.
+    nenhuma serve. A resposta de cada palavra fica guardada até o índice mudar (até WinForgeSearchMaxCorrections
+    palavras; passado o limite, a lista recomeça).
     #>
     param ([Parameter(Mandatory)][AllowEmptyString()][string]$Token)
 
@@ -1209,9 +1231,88 @@ function Get-WinForgeSearchCorrection {
         }
     }
 
+    if ($script:WinForgeSearchCorrections.Count -ge $script:WinForgeSearchMaxCorrections) { $script:WinForgeSearchCorrections.Clear() }
     $script:WinForgeSearchCorrections[$Token] = $best
 
     return $best
+}
+
+
+function Get-WinForgeSearchDisplayWord {
+    # Como uma palavra do índice (sem acento e em minúsculas, como a busca compara) aparece escrita na janela:
+    # "atualizacoes" é "atualizações", "antivirus" é "antivírus". Uma palavra que só existe sem acento (das palavras-chave)
+    # fica como está. O mapa sai dos nomes, das frases e dos títulos das páginas, uma vez por índice.
+    param ([Parameter(Mandatory)][AllowEmptyString()][string]$Word)
+
+    $entries = Get-WinForgeSearchIndex
+
+    if ($null -eq $script:WinForgeSearchDisplayWords) {
+        $map = @{}
+        $texts = @(foreach ($entry in $entries) { [string]$entry.Label; [string]$entry.Description }) + @(foreach ($page in (Get-WinForgeSearchPageIndex)) { [string]$page.Title })
+
+        foreach ($text in $texts) {
+            foreach ($match in [regex]::Matches($text.ToLowerInvariant(), '[\p{L}\p{M}]+')) {
+                # Só uma palavra com acento (ou outra letra fora do ASCII) tem grafia diferente da do índice.
+                if ($match.Value -notmatch '[^\x00-\x7F]') { continue }
+
+                $plain = ConvertTo-WinForgeSearchText -Text $match.Value
+                if ($plain -ne $match.Value -and -not $map.ContainsKey($plain)) { $map[$plain] = $match.Value }
+            }
+        }
+
+        $script:WinForgeSearchDisplayWords = $map
+    }
+
+    $found = $script:WinForgeSearchDisplayWords[$Word]
+
+    if ($null -eq $found) { return $Word }
+
+    return [string]$found
+}
+
+
+function Get-WinForgeSearchCorrectedText {
+    <#
+    A busca corrigida, para a linha sob o título: o texto digitado, com cada palavra trocada escrita como na janela
+    ("limpesa rápida" vira "limpeza rápida", e não "limpeza rapida"), nas maiúsculas em que a pessoa a escreveu. As outras
+    palavras ficam como estão. Fixed: a palavra digitada (como a busca compara) e a do índice que a substitui. Sem achar a
+    palavra no texto (uma palavra colada pelo hífen), as palavras da busca corrigida (Words), com a grafia da janela.
+    #>
+    param (
+        [AllowEmptyString()][AllowNull()][string]$Query,
+        [Parameter(Mandatory)][hashtable]$Fixed,
+        [AllowEmptyCollection()][string[]]$Words = @()
+    )
+
+    $text = [string]$Query
+    if ($text.Length -gt $script:WinForgeSearchMaxLength) { $text = $text.Substring(0, $script:WinForgeSearchMaxLength) }
+
+    $builder = New-Object System.Text.StringBuilder
+    $last = 0
+    $replaced = $false
+
+    foreach ($match in [regex]::Matches($text, '[\p{L}\p{M}\p{Nd}]+')) {
+        $key = ConvertTo-WinForgeSearchWords -Text $match.Value
+
+        if (-not $Fixed.ContainsKey($key)) { continue }
+
+        $word = Get-WinForgeSearchDisplayWord -Word ([string]$Fixed[$key])
+        $typed = $match.Value
+
+        if ($typed.Length -gt 1 -and $typed -ceq $typed.ToUpperInvariant()) { $word = $word.ToUpperInvariant() }
+        elseif ([char]::IsUpper($typed[0])) { $word = $word.Substring(0, 1).ToUpperInvariant() + $word.Substring(1) }
+
+        [void]$builder.Append($text, $last, $match.Index - $last)
+        [void]$builder.Append($word)
+        $last = $match.Index + $match.Length
+        $replaced = $true
+    }
+
+    if (-not $replaced) { return (@($Words | ForEach-Object { Get-WinForgeSearchDisplayWord -Word $_ }) -join ' ') }
+
+    [void]$builder.Append($text, $last, $text.Length - $last)
+
+    return $builder.ToString().Trim()
 }
 
 
@@ -1511,8 +1612,9 @@ function Search-WinForgeNavigation {
     <#
     Procura nas ações, atalhos, páginas e ajustes do Windows pelo texto digitado (pontuação em Find-WinForgeSearchHits).
     Quando nada tem todas as palavras, a busca tenta, nesta ordem: separar as partes de uma palavra com hífen
-    ("limpeza-rápida"), trocar uma palavra que não existe no índice pela mais parecida (erro de digitação; Corrected diz a busca corrigida) e aceitar o que tem parte das palavras (Partial, com
-    os que têm mais palavras primeiro). A mesma ação em duas páginas aparece uma vez só. Devolve Kind (Item | Tweak |
+    ("limpeza-rápida"), trocar uma palavra que não existe no índice pela mais parecida (erro de digitação; Corrected diz a
+    busca corrigida, com a grafia da janela) e aceitar o que tem parte das palavras (Partial, com os que têm mais palavras
+    primeiro). A mesma ação em duas páginas aparece uma vez só. Devolve Kind (Item | Tweak |
     Page), PageId, PageTitle, Label, Description, Item (ou Tweak), Section, Score, Rank, Accent, Order, Partial e Corrected,
     do melhor para o pior; empates: as páginas, depois as ações, os atalhos do Windows e os ajustes, e então a ordem da
     barra lateral e de cada página (que vai do mais seguro ao que mexe mais fundo). -First limita a quantidade.
@@ -1530,13 +1632,17 @@ function Search-WinForgeNavigation {
     $corrected = ""
 
     # Um hífen que não era de palavra composta ("limpeza-rápida"): as partes, separadas, acham o que a pessoa quis dizer.
+    # Sem nada assim, elas seguem para a correção e para a busca por parte das palavras quando a palavra colada não existe
+    # no índice: o hífen separava palavras soltas ("nota-de-saúde", "limpesa-rápida"). Com ela no índice ("wi-fi"), segue
+    # a palavra colada.
     if ($hits.Count -eq 0 -and $prepared.Joined) {
         $split = Get-WinForgeSearchQuery -Query $Query -SplitHyphens
 
         if ($null -ne $split) {
             $splitHits = Find-WinForgeSearchHits -Query $split -Specs (New-WinForgeSearchSpecs -Tokens $split.Tokens)
+            $glued = @($prepared.Tokens | Where-Object { $_ -notin $split.All })
 
-            if ($splitHits.Count -gt 0) {
+            if ($splitHits.Count -gt 0 -or @($glued | Where-Object { Test-WinForgeSearchKnown -Token $_ }).Count -eq 0) {
                 $prepared = $split
                 $hits = $splitHits
             }
@@ -1560,7 +1666,7 @@ function Search-WinForgeNavigation {
         if ($fixed.Count -gt 0) {
             $prepared = Get-WinForgeSearchQuery -Query (@($prepared.All | ForEach-Object { if ($fixed.ContainsKey($_)) { $fixed[$_] } else { $_ } }) -join ' ')
             $hits = Find-WinForgeSearchHits -Query $prepared -Specs (New-WinForgeSearchSpecs -Tokens $prepared.Tokens)
-            $corrected = $prepared.Words
+            $corrected = Get-WinForgeSearchCorrectedText -Query $Query -Fixed $fixed -Words @($prepared.All)
         }
     }
 
@@ -1723,10 +1829,13 @@ function Get-WinForgeSearchContext {
 
 
 function Format-WinForgeSearchQuote {
-    # O texto da busca para o cabeçalho, abreviado em 40 caracteres sem partir um emoji ao meio.
+    # O texto da busca para o cabeçalho, abreviado em 40 caracteres sem partir um emoji ao meio. Os caracteres invisíveis
+    # que mudam a direção do texto (comuns em texto colado) saem, e os de controle (tabulação, quebra de linha) viram um
+    # espaço: no meio da frase, eles inverteriam ou partiriam o resto dela ("Enter abre o primeiro").
     param ([AllowEmptyString()][AllowNull()][string]$Text)
 
-    $value = ([string]$Text).Trim()
+    $value = [regex]::Replace([string]$Text, '[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]', '')
+    $value = ([regex]::Replace($value, '[\p{Cc}\u2028\u2029]+', ' ')).Trim()
 
     if ($value.Length -le 40) { return $value }
 

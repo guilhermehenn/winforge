@@ -1,4 +1,7 @@
-﻿# Menus do console, montados a partir da tabela de Navigation.psm1.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Menus do console, montados a partir da tabela de Navigation.psm1.
 # A janela gráfica não usa este módulo: ela desenha a barra lateral e os cartões com a mesma tabela.
 
 

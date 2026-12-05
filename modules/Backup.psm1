@@ -1,10 +1,18 @@
-﻿# Backup antes de formatar o PC e restauração depois da reinstalação do Windows.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Backup antes de formatar o PC e restauração depois da reinstalação do Windows.
 #
 # O backup guarda o que é difícil de lembrar: a lista de programas (para reinstalar pelo winget), os drivers de
 # terceiros, os ajustes do WinForge e, se a pessoa quiser, as redes Wi-Fi salvas. Documentos, fotos e outros arquivos
 # pessoais NÃO são copiados: o LEIA-ME do backup lista as pastas e os tamanhos para a pessoa copiar à parte.
 #
 # Nada aqui altera o Windows: o backup só lê e grava dentro da pasta escolhida. A restauração é quem instala.
+
+
+# Quanto a lista do winget do backup ("winget export") pode levar: ela consulta a fonte para cada programa instalado,
+# como a atualização da lista de pacotes (Initialize-WinForgeWinget), e tem o mesmo prazo.
+$script:WinForgeBackupExportTimeoutSec = 300
 
 
 # ---------------------------------------------------------------------------
@@ -61,6 +69,28 @@ function Get-WinForgeBackupItems {
 }
 
 
+function Get-WinForgeBackupOwner {
+    <#
+    De quem são as pastas pessoais e os programas só da conta que o backup lista: de quem usa o PC. Com o WinForge elevado
+    pela conta de outro Administrador (Test-WinForgeUserContextMismatch, o técnico que entra com a conta dele), são os da
+    conta dessa pessoa (o perfil e o registro dela, Get-WinForgeInteractiveUserProfile), e não os da conta do WinForge;
+    sem leitura da conta dela, Sid e ProfilePath ficam vazios, e o LEIA-ME diz que não foi possível listar as pastas, em
+    vez de listar as de outra pessoa como se fossem as dela. Other diz se é outra conta.
+    #>
+    if (-not (Test-WinForgeUserContextMismatch)) {
+        return [PSCustomObject]@{ Other = $false; Sid = ""; ProfilePath = [string][Environment]::GetFolderPath("UserProfile") }
+    }
+
+    $person = Get-WinForgeInteractiveUserProfile
+
+    return [PSCustomObject]@{
+        Other       = $true
+        Sid         = $(if ($null -ne $person) { [string]$person.Sid } else { "" })
+        ProfilePath = $(if ($null -ne $person) { [string]$person.Path } else { "" })
+    }
+}
+
+
 # ---------------------------------------------------------------------------
 # Leitura do que está instalado
 # ---------------------------------------------------------------------------
@@ -91,12 +121,27 @@ function ConvertTo-WinForgeInstalledProgram {
 
 
 function Get-WinForgeInstalledProgramList {
-    # Os programas que o Windows lista em "Aplicativos instalados", lidos do registro (sem winget). Ordenado por nome, sem repetições.
+    <#
+    Os programas que o Windows lista em "Aplicativos instalados", lidos do registro (sem winget). Ordenado por nome, sem
+    repetições. Os instalados só para a conta vêm do registro de quem usa o PC (Owner, de Get-WinForgeBackupOwner): com o
+    WinForge elevado pela conta de outro Administrador, os do registro dessa pessoa (HKEY_USERS\<Sid>), e não os da
+    conta do WinForge; sem o SID dela, só os do PC inteiro.
+    #>
+    param ($Owner = $null)
+
     $roots = @(
         "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
-        "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
     )
+
+    $sid = [string](Get-WinForgeJsonValue -Object $Owner -Name "Sid" -Default "")
+
+    if (-not [bool](Get-WinForgeJsonValue -Object $Owner -Name "Other" -Default $false)) {
+        $roots += "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+    }
+    elseif ($sid -match '^S-1-\d+(-\d+)+$') {
+        $roots += "Registry::HKEY_USERS\$sid\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+    }
 
     $programs = @()
 
@@ -152,9 +197,18 @@ function Get-WinForgeWingetExportCount {
 # ---------------------------------------------------------------------------
 
 function Export-WinForgeBackupPrograms {
+    <#
+    A lista do winget (programas-winget.json, para a restauração reinstalar) e a lista completa do registro
+    (programas-instalados.csv, para consulta). Owner (Get-WinForgeBackupOwner): de quem são os programas só da conta.
+    A lista do winget tem o prazo da atualização da lista de pacotes (ela consulta a fonte para cada programa): sem
+    resposta, o winget é encerrado e fica só a lista completa. Uma lista do winget que não pode ser lida não fica no
+    backup: a restauração a daria como danificada.
+    #>
     param (
         [Parameter(Mandatory)]
-        [string]$Folder
+        [string]$Folder,
+
+        $Owner = $null
     )
 
     $names = Get-WinForgeBackupFileNames
@@ -165,10 +219,14 @@ function Export-WinForgeBackupPrograms {
     $wingetNote = ""
 
     if (Test-WinForgeWinget) {
+        # Elevado com a conta de outro Administrador, o winget lê o perfil dessa conta: os programas instalados só para
+        # quem usa o PC podem não entrar na lista do winget (a lista completa os traz, do registro dessa pessoa).
+        Write-WinForgeWingetUserWarning
+
         Write-Progress -Activity (Get-WinForgeText 'Backup antes de formatar') -Status (Get-WinForgeText 'exportando a lista de programas do winget (pode levar um minuto)')
 
         try {
-            $run = Invoke-WinForgeCapture -FilePath "winget" -Arguments @("export", "-o", $wingetFile, "--accept-source-agreements", "--disable-interactivity")
+            $export = Receive-WinForgeWingetRead -Task (Start-WinForgeWingetRead -Arguments @("export", "-o", $wingetFile, "--accept-source-agreements", "--disable-interactivity")) -TimeoutSeconds $script:WinForgeBackupExportTimeoutSec
         }
         finally {
             Write-Progress -Activity (Get-WinForgeText 'Backup antes de formatar') -Completed
@@ -177,7 +235,11 @@ function Export-WinForgeBackupPrograms {
         $wingetCount = Get-WinForgeWingetExportCount -Path $wingetFile
 
         if ($null -eq $wingetCount) {
-            $wingetNote = (Get-WinForgeText 'o winget não gerou a lista ({0})' "$((Get-WinForgeWingetExitResult -ExitCode $run.ExitCode).Detail)")
+            $wingetNote = $(if ($null -eq $export.Run) { [string]$export.Problem } else { (Get-WinForgeText 'o winget não gerou a lista ({0})' "$((Get-WinForgeWingetExitResult -ExitCode $export.Run.ExitCode).Detail)") })
+
+            if (Test-Path -LiteralPath $wingetFile -PathType Leaf) {
+                Remove-Item -LiteralPath $wingetFile -Force -ErrorAction SilentlyContinue
+            }
         }
     }
     else {
@@ -187,7 +249,7 @@ function Export-WinForgeBackupPrograms {
     $installed = @()
 
     try {
-        $installed = @(Get-WinForgeInstalledProgramList)
+        $installed = @(Get-WinForgeInstalledProgramList -Owner $Owner)
 
         if ($installed.Count -gt 0) {
             $installed | Select-Object Name, Version, Publisher | Export-Csv -LiteralPath $csvFile -NoTypeInformation -Delimiter ";" -Encoding UTF8 -ErrorAction Stop
@@ -349,9 +411,10 @@ function Export-WinForgeBackupWifi {
 # ---------------------------------------------------------------------------
 
 function Get-WinForgeBackupUserFolders {
-    # As pastas pessoais com tamanho, para o LEIA-ME. Fora AppData e pastas ocultas de configuração.
+    # As pastas pessoais com tamanho, para o LEIA-ME. Fora AppData e pastas ocultas de configuração. ProfilePath: o perfil
+    # de quem usa o PC (Get-WinForgeBackupOwner); vazio, nenhuma pasta.
     param (
-        [string]$ProfilePath = $env:USERPROFILE
+        [AllowEmptyString()][string]$ProfilePath = [Environment]::GetFolderPath("UserProfile")
     )
 
     return @(
@@ -500,16 +563,29 @@ function Get-WinForgeBackupDrives {
     <#
     As unidades onde vale guardar o backup: pendrives, HDs externos e outras partições prontas, menos a do Windows (a que
     vai ser formatada). Root ("E:\"), Label ("Pendrive (E:)", ou o nome que a unidade tem) e FreeBytes. Só unidades com
-    letra: unidades de rede e de CD ficam de fora.
+    letra: unidades de rede e de CD ficam de fora. A unidade do Windows vem do próprio Windows (Get-WinForgeSystemDrive), e
+    não da variável SystemDrive, que uma variável da conta troca: o disco que vai ser formatado apareceria como destino,
+    sem o aviso de copiar o backup para fora dele.
     #>
-    $system = ([string]$env:SystemDrive).TrimEnd('\').ToUpperInvariant()
+    param (
+        # As unidades a considerar (como as de System.IO.DriveInfo: Name, DriveType, IsReady, VolumeLabel e
+        # AvailableFreeSpace); sem elas, as deste PC. Separado para os testes simularem as unidades.
+        [object[]]$Drives = $null
+    )
+
+    $system = Get-WinForgeSystemDrive
     $found = @()
 
-    try {
-        $all = @([System.IO.DriveInfo]::GetDrives())
+    if ($null -ne $Drives) {
+        $all = @($Drives)
     }
-    catch {
-        return @()
+    else {
+        try {
+            $all = @([System.IO.DriveInfo]::GetDrives())
+        }
+        catch {
+            return @()
+        }
     }
 
     foreach ($drive in $all) {
@@ -619,8 +695,8 @@ function Read-WinForgeBackupDestination {
 
 
 function Test-WinForgeBackupOnSystemDrive {
-    # Se a pasta fica na unidade do Windows (a que vai ser formatada), pela letra do caminho inteiro (um caminho relativo
-    # vale a partir da pasta de agora). Um caminho de rede (\\servidor\pasta) não fica.
+    # Se a pasta fica na unidade do Windows (a que vai ser formatada, Get-WinForgeSystemDrive), pela letra do caminho
+    # inteiro (um caminho relativo vale a partir da pasta de agora). Um caminho de rede (\\servidor\pasta) não fica.
     param ([Parameter(Mandatory)][string]$Path)
 
     $full = [string]$Path
@@ -631,7 +707,7 @@ function Test-WinForgeBackupOnSystemDrive {
 
     if ($full -notmatch '^([A-Za-z]:)') { return $false }
 
-    return [string]::Equals($Matches[1], ([string]$env:SystemDrive).TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)
+    return [string]::Equals($Matches[1], (Get-WinForgeSystemDrive), [StringComparison]::OrdinalIgnoreCase)
 }
 
 
@@ -681,7 +757,8 @@ function Get-WinForgeBackupBitLockerDrives {
     if ($null -eq (Get-Command -Name Get-BitLockerVolume -ErrorAction SilentlyContinue)) { return @() }
 
     try {
-        return @(Get-WinForgeBitLockerVolumes | Where-Object { -not $_.System -and $_.State -in @("On", "Suspended", "Encrypting") } | ForEach-Object { [string]$_.MountPoint })
+        # Um disco trancado (Locked) também pede a chave no Windows novo.
+        return @(Get-WinForgeBitLockerVolumes | Where-Object { -not $_.System -and $_.State -in @("On", "Suspended", "Encrypting", "Locked") } | ForEach-Object { [string]$_.MountPoint })
     }
     catch {
         Write-Verbose "BitLocker: $($_.Exception.Message)"
@@ -705,6 +782,10 @@ function Invoke-WinForgeBackupBeforeFormat {
 
         # O que o backup guarda aparece na lista de marcar; o que importa saber antes é o que fica de fora.
         Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Seus arquivos pessoais não entram no backup: o LEIA-ME lista as pastas para copiar à parte.')
+
+        # As pastas pessoais e os programas só da conta são os de quem usa o PC, também com o WinForge elevado pela conta
+        # de outro Administrador (Get-WinForgeBackupOwner).
+        $owner = Get-WinForgeBackupOwner
 
         # Um disco de dados com BitLocker abre sozinho neste Windows; no Windows novo, só com a chave de recuperação.
         $locked = @(Get-WinForgeBackupBitLockerDrives)
@@ -776,7 +857,7 @@ function Invoke-WinForgeBackupBeforeFormat {
 
         $steps = @(
             @(
-                @{ Id = "programs"; Label = (Get-WinForgeText 'Programas instalados'); Command = "Export-WinForgeBackupPrograms" },
+                @{ Id = "programs"; Label = (Get-WinForgeText 'Programas instalados'); Command = "Export-WinForgeBackupPrograms"; Arguments = @{ Owner = $owner } },
                 @{ Id = "drivers"; Label = (Get-WinForgeText 'Drivers de terceiros'); Command = "Export-WinForgeBackupDrivers" },
                 @{ Id = "tweaks"; Label = (Get-WinForgeText 'Ajustes do WinForge'); Command = "Export-WinForgeBackupTweaks" },
                 @{ Id = "wifi"; Label = (Get-WinForgeText 'Redes Wi-Fi'); Command = "Export-WinForgeBackupWifi" }
@@ -789,8 +870,11 @@ function Invoke-WinForgeBackupBeforeFormat {
         foreach ($step in $steps) {
             Write-WinForgeSection -Title $step.Label
 
+            $arguments = @{ Folder = $folder }
+            if ($step.ContainsKey("Arguments")) { foreach ($key in $step.Arguments.Keys) { $arguments[$key] = $step.Arguments[$key] } }
+
             try {
-                $result = & $step.Command -Folder $folder
+                $result = & $step.Command @arguments
             }
             catch {
                 Write-WinForgeStatus -Type Error -Message "$($step.Label): $($_.Exception.Message)"
@@ -832,7 +916,7 @@ function Invoke-WinForgeBackupBeforeFormat {
         Write-Progress -Activity (Get-WinForgeText 'Backup antes de formatar') -Status (Get-WinForgeText 'somando o tamanho das pastas pessoais para o LEIA-ME (pode levar alguns minutos)')
 
         try {
-            $userFolders = @(Get-WinForgeBackupUserFolders)
+            $userFolders = @(Get-WinForgeBackupUserFolders -ProfilePath $owner.ProfilePath)
         }
         finally {
             Write-Progress -Activity (Get-WinForgeText 'Backup antes de formatar') -Completed
@@ -873,7 +957,7 @@ function Invoke-WinForgeBackupBeforeFormat {
             # Na janela, o título diz que só parte foi salva; a frase, onde ele está (o que importa antes de formatar) e o que
             # não foi.
             [void](Set-WinForgeResultView -Result $final -Headline (Get-WinForgeText 'Backup salvo em parte') `
-                    -Note (Get-WinForgeText 'Está em {0}. {1}; o motivo está no resumo.' "$folder" "$($problems.Substring(0, 1).ToUpper())$($problems.Substring(1))"))
+                    -Note (Get-WinForgeText 'Está em {0}. {1}; o motivo está no resumo.' "$folder" "$(ConvertTo-WinForgeHeadline -Text $problems)"))
         }
         else {
             $final = New-WinForgeResult -Kind Ok -Detail (Get-WinForgeText 'backup salvo na pasta {0}' "$(Split-Path -Path $folder -Leaf)") -Title $title
@@ -884,8 +968,8 @@ function Invoke-WinForgeBackupBeforeFormat {
         }
     }
     catch {
-        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível fazer o backup: {0}' "$($_.Exception.Message)")
-        $final = New-WinForgeResult -Kind Failed -Detail $_.Exception.Message -Title $title
+        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível fazer o backup: {0}.' "$($_.Exception.Message.TrimEnd('.'))")
+        $final = New-WinForgeResult -Kind Failed -Detail $_.Exception.Message.TrimEnd('.') -Title $title
     }
 
     Exit-WinForgeAction -Result $final
@@ -1139,6 +1223,10 @@ function Restore-WinForgeBackupPrograms {
         return (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeWingetMissingDetail))
     }
 
+    # Elevado com a conta de outro Administrador, o que se instala só para o usuário vai para o perfil dessa conta, como
+    # em Buscar e instalar: o mesmo aviso.
+    Write-WinForgeWingetUserWarning -Context Install
+
     # --ignore-versions: uma lista com versões (de um export com --include-versions, ou feita por outro programa) faria o
     # winget procurar as versões de antes; a restauração quer as atuais, como o resto do WinForge instala.
     $arguments = @("import", "-i", $file, "--accept-source-agreements", "--accept-package-agreements", "--disable-interactivity", "--ignore-unavailable", "--ignore-versions")
@@ -1259,9 +1347,10 @@ function Restore-WinForgeBackupWifi {
     $files = @(Get-ChildItem -LiteralPath (Join-Path $Folder $names.Wifi) -Filter "*.xml" -File -ErrorAction SilentlyContinue)
 
     # O netsh recebe o nome do arquivo sem caminho (a cópia de trabalho tem nome simples): nomes de rede com espaços
-    # e caracteres acentuados não viram problema de aspas. A cópia tem as senhas em texto e é apagada no final.
-    $scratch = Join-Path ([IO.Path]::GetTempPath()) "winforge-wifi-$([guid]::NewGuid().ToString('N'))"
-    [void](New-Item -ItemType Directory -Path $scratch -Force -ErrorAction Stop)
+    # e caracteres acentuados não viram problema de aspas. A cópia tem as senhas em texto: fica numa pasta que só os
+    # Administradores abrem (New-WinForgePrivateFolder), e não na Temp da conta, que os programas dela leem, e é apagada
+    # no final.
+    $scratch = New-WinForgePrivateFolder -Prefix "WinForge-wifi"
 
     $added = 0
     $position = 0
@@ -1542,7 +1631,7 @@ function Restore-WinForgeFromBackup {
 
             # Na janela, o título diz que só parte voltou; a frase, o que pediu atenção.
             [void](Set-WinForgeResultView -Result $final -Headline (Get-WinForgeText 'Backup restaurado em parte') `
-                    -Note (Get-WinForgeText '{0}; o motivo está no resumo.' "$($problems.Substring(0, 1).ToUpper())$($problems.Substring(1))"))
+                    -Note (Get-WinForgeText '{0}; o motivo está no resumo.' "$(ConvertTo-WinForgeHeadline -Text $problems)"))
         }
         else {
             $done = @($results | Where-Object { $_.Kind -eq "Ok" }).Count

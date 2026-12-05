@@ -1,6 +1,6 @@
-# WinForge 4.0 — documentação técnica
+# WinForge — documentação técnica
 
-**Atualizada em:** 22/11/2026 · **Vale para:** a Build 4.0
+**Atualizada em:** 05/12/2026 · **Vale para:** a versão 4.5
 
 **Para quem é:** quem vai manter, revisar ou estender o WinForge. A [parte de produto](#produto) diz o que ele é, para quem e por que se comporta como se comporta. A [parte de desenvolvimento](#desenvolvimento) diz como ele é feito, onde fica cada coisa e o que não pode quebrar ao mudar o código. Quem chega agora começa por [Comece por aqui](#5-comece-por-aqui).
 
@@ -46,7 +46,7 @@
 
 ## 1. O que é o WinForge
 
-O WinForge cuida de um PC com Windows num lugar só: limpa, repara, atualiza, mostra o que está errado e avisa antes de o problema aparecer. É feito em PowerShell, de código aberto (GNU GPLv3), e roda no Windows PowerShell 5.1 que já vem no Windows 10 e no 11, sem instalar mais nada.
+O WinForge cuida de um PC com Windows num lugar só: limpa, repara, atualiza, mostra o que está errado e avisa antes de o problema aparecer. É feito em PowerShell, de código aberto (GNU GPL, versão 3 somente), e roda no Windows PowerShell 5.1 que já vem no Windows 10 e no 11, sem instalar mais nada.
 
 **Para quem:**
 - **quem usa o PC e não é técnico:** abre o WinForge, vê a nota de saúde no Início e clica em Otimizar ou em Verificar o PC. As perguntas vêm em palavras simples, e o resultado diz o que mudou e o que ainda pede atenção;
@@ -102,7 +102,7 @@ A janela tem o **Início** (a nota de saúde e os cartões do estado do PC) e 12
 
 Quatro itens não viram cartão (`Unlisted`): o Histórico de manutenções (aberto pela faixa "Última manutenção", no alto da página) e o Agendador de Tarefas, na Manutenção, o Reparar o Instalador de Aplicativo, em Programas (o botão da faixa "Falta o Instalador de Aplicativo" e a faixa do alto da página, quando ele falta, levam a ele), e o Idioma, no Sobre o WinForge. A busca e o menu de texto chegam neles. Onze itens são o destaque da página (`Accent`).
 
-No alto de nove páginas, uma faixa de resumo (`New-GuiPageStatus`) mostra o estado do assunto da página, de leituras rápidas. Uma linha com destino (`Opens`) é um botão com a seta, como as linhas das listas; sem destino, ela só informa.
+No alto de nove páginas, uma faixa de resumo (`New-GuiPageStatus`) mostra o estado do assunto da página, de leituras rápidas. Uma linha com destino (`Opens`) é um botão com a seta, como as linhas das listas; sem destino, ela só informa. Os rótulos de uma faixa têm a mesma largura: 160 pontos, ou, quando um deles não cabe nisso (o texto do Windows em 150% ou 225%), a dele com 16 de espaço até a frase; numa faixa estreita para o rótulo, ele vai para cima da frase (`Update-GuiPageStatusLine`).
 
 | Página | Leitura | As linhas que levam a algum lugar |
 |---|---|---|
@@ -117,7 +117,7 @@ No alto de nove páginas, uma faixa de resumo (`New-GuiPageStatus`) mostra o est
 
 As duas páginas de ajustes (Ajustes do Windows e Personalização) são diferentes das outras: além dos itens, elas mostram a lista de chaves liga/desliga dos 53 ajustes ([seção 14](#14-ajustes-do-windows)).
 
-O mapa item por item, com a frase de cada um, está em [funcionalidades-4.0.md](funcionalidades-4.0.md).
+O mapa item por item, com a frase de cada um, está em [funcionalidades.md](funcionalidades.md).
 
 ## 4. Os fluxos principais
 
@@ -127,7 +127,7 @@ O Início é a primeira tela. Ele não muda nada no PC: os cartões só mostram 
 
 - **A tela, de cima para baixo:** a nota de saúde (a frase, os botões e a nota de 0 a 100 com dez traços); "Seu PC", com três cartões (Disco do sistema, com a barra de uso; Proteção; Sistema) e uma linha com Última manutenção, Reinício pendente e Bateria (a bateria some num PC de mesa); "Histórico neste PC"; e a faixa "Configuração inicial", enquanto faltar um dos três passos. Cada cartão e cada parte da linha leva a um item da navegação (`$script:WinForgeHomeFactTargets`, em `Home.psm1`).
 - **A leitura em etapas:** são 7 etapas (sessão, disco, reinício, manutenção, manutenção agendada, bateria e proteção), lidas uma por vez num runspace à parte. Cada cartão aparece quando a etapa dele termina, e uma etapa que falha vira "Não foi possível ler" sem apagar as outras. A proteção vem por último porque é a mais demorada.
-- **A nota de saúde** (`Get-WinForgeHealthScore`): 100 menos o peso de cada ponto de atenção. Os pontos vêm das leituras: espaço no disco, reinício pendente, manutenção, antivírus, firewall e ameaças, as correções de segurança do Windows e a manutenção agendada (quando ela existe e não está rodando). Um ponto grave (peso 20 ou mais: nenhum antivírus ativo, proteção em tempo real desligada, disco quase cheio, Windows sem as correções do mês) limita a nota a 74. Se uma leitura que entra na nota falha, a nota vale para o resto e a tela avisa.
+- **A nota de saúde** (`Get-WinForgeHealthScore`): 100 menos o peso de cada ponto de atenção. Os pontos vêm das leituras: espaço no disco, reinício pendente, manutenção, antivírus, firewall e ameaças, as correções de segurança do Windows e a manutenção agendada (quando ela existe e não está rodando). Um ponto grave (peso 20 ou mais: nenhum antivírus ativo, proteção em tempo real desligada, disco quase cheio, Windows sem as correções do mês) limita a nota a 74. Se uma leitura que entra na nota falha, a nota vale para o resto e a tela avisa. O rótulo, a frase grande e o resumo saem da faixa da nota (`Get-WinForgeHealthBand`: 90, 75 e 50), que não depende do idioma.
 
 | Nota | Rótulo | Cor |
 |---|---|---|
@@ -241,6 +241,8 @@ No menu de texto, o caminho é o mesmo até a função do módulo: `Invoke-WinFo
 | Um aviso do monitor | `Get-WinForgeAgentChecks` (`Agent.psm1`), [seção 21.5](#215-uma-conferência-no-monitor) |
 | O que vai no zip | `Get-WinForgePackageFiles` (`Install.psm1`), [seção 13.1](#131-o-que-é-do-winforge-numa-pasta) |
 | A versão | `$script:WinForgeBuild` (`Core.psm1`), [seção 22](#22-montar-e-publicar-uma-versão) |
+| O logo, as cores da marca e as regras de uso | `brand/` ([README](../brand/README.md)); o ícone do programa, `assets/WinForge.svg` e `assets/WinForge.ico` |
+| O Brand Kit (as imagens das redes, os ícones do site, o manual da marca) | `tools/brand-kit/build.py` ([README](../tools/brand-kit/README.md)), que lê `brand/`, `assets/` e o `GuiDesign.psm1` |
 
 ### 5.4 Antes de mandar uma mudança
 
@@ -256,7 +258,7 @@ No menu de texto, o caminho é o mesmo até a função do módulo: `Invoke-WinFo
 3. **Os textos:** rode `tools/Update-WinForgeTranslations.ps1` e traduza as linhas novas dos dois `.po`, até nenhuma ficar sem tradução.
 4. **O formato dos arquivos:** UTF-8 com BOM e CRLF nos scripts, como o `.editorconfig` diz ([seção 20](#20-regras-de-engenharia)).
 5. **A ação nas duas interfaces,** na janela e no menu de texto, e nos três idiomas: as perguntas com os verbos nos botões, e a faixa do fim dizendo o que aconteceu.
-6. **Os documentos:** a entrada no `CHANGELOG.md` e, se a mudança muda algo que este documento descreve, este documento.
+6. **Os documentos:** a entrada no `docs/historico-de-builds.md` e, se a mudança muda algo que este documento descreve, este documento.
 
 ## 6. Requisitos e o repositório
 
@@ -269,19 +271,22 @@ No menu de texto, o caminho é o mesmo até a função do módulo: `Invoke-WinFo
 | Caminho | O que é | Vai no zip |
 |---|---|---|
 | `WinForge.cmd`, `WinForge-Console.cmd`, `WinForge-Setup.cmd` | Abrem a janela, o menu de texto e o instalador | sim |
-| `WinForge.Gui.ps1` | A janela (7.844 linhas, 199 funções) | sim |
+| `WinForge.Gui.ps1` | A janela | sim |
 | `WinForge.Console.ps1` | O menu de texto e a linha de comando | sim |
 | `WinForge.Agent.ps1` | O monitor na bandeja | sim |
 | `WinForge.Setup.ps1` | Instalar, atualizar e desinstalar | sim |
 | `WinForge.Unelevated.ps1` | Roda um comando com a conta de quem usa o PC, sem Administrador, para o WinForge elevado ([seção 12.3](#123-rodar-sem-administrador)) | sim |
-| `modules/` | Os 38 módulos (1.343 funções) e a lista deles, `Modules.psd1` | sim |
+| `modules/` | Os 38 módulos e a lista deles, `Modules.psd1` | sim |
 | `gui/MainWindow.xaml` | O esqueleto da janela, os estilos e os modelos dos controles | sim |
 | `lang/en.po`, `lang/es.po` | As traduções (gettext) | sim |
 | `assets/WinForge.ico`, `assets/WinForge.svg` | O ícone | sim |
-| `README*.md`, `CHANGELOG.md`, `LICENSE` | Para quem usa (o CHANGELOG do zip leva só as cinco builds mais recentes) | sim |
+| `README*.md`, `CHANGELOG.md`, `LICENSE` | Para quem usa (o CHANGELOG do zip leva só as cinco versões mais recentes) | sim |
 | `catalog/catalog.json` | A cópia online da lista de programas essenciais e das datas de suporte do Windows | não (é baixado) |
-| `tools/` | Assinatura, o zip da versão, as traduções e o modelo `WinForge.pot` | não |
-| `docs/` | A documentação técnica, o mapa de funcionalidades e o índice (`docs/README.md`) | não |
+| `tools/` | Assinatura, o zip da versão, as traduções, o modelo `WinForge.pot` e a montagem do Brand Kit (`tools/brand-kit`, em Python, com o seu README) | não |
+| `docs/` | Este documento, o mapa de funcionalidades, o histórico de builds, o índice deles (`docs/README.md`) e as capturas do Início que os READMEs mostram (`docs/images/`) | não |
+| `brand/` | A marca: o logo em SVG (a assinatura, o símbolo e o nome), as cores da marca e as regras de uso (`brand/README.md`). O Brand Kit, com os PNG, as imagens das redes e o manual em PDF, sai destes arquivos pelo `tools/brand-kit` e é entregue à parte | não |
+| `.github/` | A política de segurança (`SECURITY.md`), o guia de contribuição (`CONTRIBUTING.md`), o modelo de pull request e os formulários de issue (problema, sugestão e o link de dúvidas) | não |
+| `CODE_OF_CONDUCT.md` | O código de conduta | não |
 | `.editorconfig`, `.gitattributes`, `.gitignore` | As regras dos arquivos | não |
 
 O que vai no zip é decidido num lugar só: `Get-WinForgePackageFiles` (`Install.psm1`), que o instalador e o `tools/New-WinForgePackage.ps1` usam.
@@ -315,66 +320,66 @@ A regra das camadas: os módulos de assunto escrevem com `Write-Host`, perguntam
 
 | Arquivo | Parâmetros | O que faz |
 |---|---|---|
-| `WinForge.cmd` | — | Confere que os arquivos estão na pasta (com um aviso nos três idiomas, se não estiverem), tira a marca de "baixado da internet", escolhe o PowerShell de 64 bits (pelo `Sysnative`, quando aberto por um programa de 32 bits) e abre `WinForge.Gui.ps1` escondido, em STA. |
+| `WinForge.cmd` | — | Confere que os arquivos estão na pasta, escolhe o Windows PowerShell 5.1 de 64 bits pelo caminho completo (pelo `Sysnative`, quando aberto por um programa de 32 bits) e, com ele, tira a marca de "baixado da internet" e confere se uma política do Windows barra os scripts (Restricted, ou AllSigned com o script sem assinatura válida, pela Diretiva de Grupo, que vale mais que o `-ExecutionPolicy Bypass`). Abre `WinForge.Gui.ps1` escondido, em STA. Os arquivos que faltam, o PowerShell que falta, a política que barra e o Windows que não abre o PowerShell ganham um aviso nos três idiomas, em vez de nada aparecer. |
 | `WinForge.Gui.ps1` | `-Page` (padrão `home`), `-Action` (um Id da navegação), `-Relaunched`, `-Handover` (internos) | A janela. Reabre-se como Administrador e em STA quando precisa. Com outra janela aberta na mesma conta, passa o pedido para ela e fecha. |
-| `WinForge-Console.cmd` | os do script | O mesmo cuidado do `WinForge.cmd`, para o menu de texto. Com `-Action Check` primeiro, não pausa nem desbloqueia nada. |
+| `WinForge-Console.cmd` | os do script | O mesmo cuidado do `WinForge.cmd`, para o menu de texto. Com `-Action Check` primeiro, não pausa nem desbloqueia nada, e o que impede a verificação de rodar sai com o código 3. Devolve ao terminal a página de código de antes. |
 | `WinForge.Console.ps1` | `-Action Menu\|Report\|Shortcut\|ScheduledMaintenance\|Check`, `-Json`, `-ReportDirectory`, `-Language`, `-PauseAtEnd` | O menu de texto e a linha de comando ([seção 11](#11-o-menu-de-texto-e-a-linha-de-comando)). |
 | `WinForge.Agent.ps1` | — | O monitor. Uma cópia por sessão do Windows (mutex `Local\WinForge.Agent`). Com o UAC ligado, fecha na hora se foi aberto como Administrador. |
-| `WinForge-Setup.cmd` | os do script | Abre o instalador. |
-| `WinForge.Setup.ps1` | `-Uninstall`, `-Update`, `-Target`, `-WaitProcessId`, `-Reopen ""\|Gui\|Console`, `-Relaunched`, `-FromTemp` | Instala, atualiza ou desinstala ([seção 13](#13-instalar-atualizar-e-desinstalar)). |
+| `WinForge-Setup.cmd` | os do script | Abre o instalador, com as conferências do `WinForge.cmd`, e devolve ao terminal a página de código de antes. |
+| `WinForge.Setup.ps1` | `-Uninstall`, `-Update`, `-Target`, `-WaitProcessId`, `-Reopen ""\|Gui\|Console`, `-Relaunched`, `-FromTemp`, `-StageUpdate` (com `-ZipPath`, `-Sha256`, `-PackageRoot` e `-Version`) | Instala, atualiza ou desinstala ([seção 13](#13-instalar-atualizar-e-desinstalar)). |
 | `WinForge.Unelevated.ps1` | `-Request` (o pedido em JSON e Base64: a pasta da execução, o programa e os argumentos) | Não é para abrir à mão: é o que a tarefa de uma vez só roda sem Administrador ([seção 12.3](#123-rodar-sem-administrador)). |
 
 ### 7.3 Os módulos
 
 `modules/Modules.psd1` é a lista de módulos, num lugar só. `Common` vale em todos os contextos, `Console` só no menu de texto e `Gui` só na janela, na thread dela. Cada módulo exporta todas as suas funções (`Export-ModuleMember -Function *`), e por isso um nome de função não pode se repetir entre módulos.
 
-| Módulo | Funções | O que tem |
-|---|---|---|
-| **Base** | | |
-| Core | 131 | Idioma e textos, estado em arquivos, log, registro, formatação, programas nativos, WMI com prazo, histórico de mudanças e de manutenção, a versão (`$script:WinForgeBuild`) |
-| Console | 47 | Cabeçalhos, mensagens, perguntas e o resultado de uma ação ([seção 9](#9-o-contrato-de-uma-ação)) |
-| Navigation | 39 | A tabela de páginas e ações e a busca |
-| **O próprio WinForge** | | |
-| Shortcuts | 4 | Abrir janelas do Windows (Configurações, Painel de Controle, consoles MMC) e o site do WinForge |
-| Shell | 8 | A API do shell: atalhos `.lnk`, pastas especiais e a identidade na barra de tarefas (AppUserModelID) |
-| Launcher | 23 | O ícone, a identidade na barra de tarefas (uma por pasta), os atalhos que abrem a janela e o resumo do Sobre o WinForge |
-| AppUpdate | 19 | Verificar nova versão: consultar o GitHub, guardar a última publicada, baixar e conferir o zip; os endereços do repositório e do site |
-| Install | 37 | Instalar, trocar arquivos com volta, a entrada em Aplicativos instalados, desinstalar |
-| Agent | 31 | As regras do monitor e o liga/desliga |
-| Schedule | 33 | A manutenção agendada e rodar sem Administrador (`Invoke-WinForgeLimited`) |
-| Catalog | 11 | Os dados online (programas essenciais e datas de suporte do Windows) |
-| Journal | 3 | O desfazer de cada tipo de mudança e a tela do histórico |
-| Reports | 25 | Relatório, verificação rápida e pacote de suporte |
-| Home | 30 | O Início: os fatos de "Seu PC", leitura em etapas e a nota de saúde |
-| **Cuidar** | | |
-| Maintenance | 41 | O Otimizar (e a escolha do reinício pendente, que as Atualizações também usam) |
-| Checkup | 22 | Verificar o PC |
-| Cleanup | 62 | Temporários, Lixeira, Downloads e componentes do Windows |
-| CleanupTools | 23 | Atalhos quebrados, arquivos duplicados e restos de programas |
-| RegistryCleaner | 36 | Limpar o registro (só referências quebradas, com backup) |
-| Performance | 33 | Liberar memória, o que pesa agora e Acelerar agora |
-| Startup | 27 | O que abre com o Windows e o que sobrou de programas desinstalados |
-| **Consertar** | | |
-| Repair | 38 | DISM, SFC, CHKDSK, otimização da unidade, busca de dispositivos e a fila de impressão |
-| Diagnostics | 77 | Sistema (com a ativação do Windows), discos, dispositivos, eventos, telas azuis, memória, reinício pendente, tempo ligado e a leitura do que abre com o Windows (com o que sobrou de programas desinstalados) |
-| Hardware | 6 | Memória e placa de vídeo |
-| Network | 45 | A conexão segundo o Windows (a faixa da página), ping, reparo de rede, velocidade, adaptadores |
-| NetworkTools | 32 | Trocar o DNS (com desfazer e o nome do provedor), relatório e senha do Wi-Fi, acertar a data e a hora |
-| WindowsSupport | 15 | Até quando esta versão do Windows recebe correções |
-| **Proteger** | | |
-| Security | 76 | Antivírus, firewall, ameaças, verificação (com os pendrives e a oferta de reiniciar), auditoria e a chave do BitLocker |
-| WindowsUpdate | 57 | Procurar, escolher, baixar e instalar atualizações do Windows; a pausa, a faixa do alto da página e o Corrigir o Windows Update |
-| Drivers | 9 | Drivers pelo Windows Update e as ferramentas dos fabricantes |
-| **Configurar** | | |
-| Software | 86 | Programas pelo winget: instalar, atualizar, desinstalar (os da conta, sem Administrador), manter na versão atual (`winget pin`) e reparar o Instalador de Aplicativo |
-| PreinstalledApps | 6 | Os aplicativos que vêm com o Windows |
-| WindowsFeatures | 7 | Recursos opcionais do Windows |
-| Backup | 33 | Backup antes de formatar e restauração depois (que procura o backup em Documentos e na raiz dos pendrives e HDs) |
-| Tweaks | 106 | Os ajustes do Windows ([seção 14](#14-ajustes-do-windows)) |
-| **Só numa interface** | | |
-| Menus | 6 | Os menus do console (`Console` no `Modules.psd1`) |
-| GuiHost | 28 | A ponte entre as ações e a janela (`Gui`) |
-| GuiDesign | 31 | Cores, ícones, tamanhos, as regras do desenho do Início e a leitura da saída para o resumo (`Gui`) |
+| Módulo | O que tem |
+|---|---|
+| **Base** | |
+| Core | Idioma e textos (com a maiúscula do começo das frases, `ConvertTo-WinForgeHeadline`), estado em arquivos, log, registro, formatação, programas nativos, WMI com prazo, histórico de mudanças e de manutenção (com a soma de "Liberado nas manutenções", `Get-WinForgeMaintenanceFreed`), a versão (`$script:WinForgeBuild`) |
+| Console | Cabeçalhos, mensagens, perguntas e o resultado de uma ação ([seção 9](#9-o-contrato-de-uma-ação)) |
+| Navigation | A tabela de páginas e ações e a busca |
+| **O próprio WinForge** | |
+| Shortcuts | Abrir janelas do Windows (Configurações, Painel de Controle, consoles MMC) e o site do WinForge; as pastas, o site e, com a conta de outro Administrador, as Configurações pelo Explorador da sessão |
+| Shell | A API do shell: atalhos `.lnk`, pastas especiais e a identidade na barra de tarefas (AppUserModelID) |
+| Launcher | O ícone, a identidade na barra de tarefas (uma por pasta), o PowerShell que o WinForge abre, os atalhos que abrem a janela e o resumo do Sobre o WinForge |
+| AppUpdate | Verificar nova versão: consultar o GitHub, guardar a última publicada, baixar e conferir o zip; os endereços do repositório e do site |
+| Install | Instalar, trocar arquivos com volta (na atualização, numa pasta que só o Administrador altera), a entrada em Aplicativos instalados, desinstalar (e apagar a cópia que desinstalou) |
+| Agent | As regras do monitor e o liga/desliga |
+| Schedule | A manutenção agendada e rodar sem Administrador (`Invoke-WinForgeLimited`) |
+| Catalog | Os dados online (programas essenciais e datas de suporte do Windows) |
+| Journal | O desfazer de cada tipo de mudança e a tela do histórico |
+| Reports | Relatório, verificação rápida e pacote de suporte |
+| Home | O Início: os fatos de "Seu PC", leitura em etapas, a nota de saúde e as frases dela |
+| **Cuidar** | |
+| Maintenance | O Otimizar (e a escolha do reinício pendente, que as Atualizações também usam) |
+| Checkup | Verificar o PC |
+| Cleanup | Temporários, Lixeira, Downloads e componentes do Windows |
+| CleanupTools | Atalhos quebrados, arquivos duplicados e restos de programas |
+| RegistryCleaner | Limpar o registro (só referências quebradas, com backup) |
+| Performance | Liberar memória, o que pesa agora e Acelerar agora |
+| Startup | O que abre com o Windows e o que sobrou de programas desinstalados |
+| **Consertar** | |
+| Repair | DISM, SFC, CHKDSK, otimização da unidade, busca de dispositivos e a fila de impressão |
+| Diagnostics | Sistema (com a ativação do Windows), discos, dispositivos, eventos, telas azuis, memória, reinício pendente, tempo ligado e a leitura do que abre com o Windows (com o que sobrou de programas desinstalados) |
+| Hardware | Memória e placa de vídeo |
+| Network | A conexão segundo o Windows (a faixa da página), ping, reparo de rede, velocidade, adaptadores |
+| NetworkTools | Trocar o DNS (com desfazer e o nome do provedor), relatório e senha do Wi-Fi, acertar a data e a hora |
+| WindowsSupport | Até quando esta versão do Windows recebe correções |
+| **Proteger** | |
+| Security | Antivírus, firewall, ameaças, verificação (com os pendrives e a oferta de reiniciar), auditoria (com as exclusões do antivírus) e a chave do BitLocker |
+| WindowsUpdate | Procurar, escolher, baixar e instalar atualizações do Windows (com o cancelamento no Parar); a pausa, a faixa do alto da página e o Corrigir o Windows Update |
+| Drivers | Drivers pelo Windows Update e as ferramentas dos fabricantes |
+| **Configurar** | |
+| Software | Programas pelo winget: instalar, atualizar, desinstalar (os da conta, sem Administrador), manter na versão atual (`winget pin`), as consultas com prazo e reparar o Instalador de Aplicativo |
+| PreinstalledApps | Os aplicativos que vêm com o Windows |
+| WindowsFeatures | Recursos opcionais do Windows |
+| Backup | Backup antes de formatar e restauração depois (que procura o backup em Documentos e na raiz dos pendrives e HDs); com a conta de outro Administrador, as pastas e os programas de quem usa o PC |
+| Tweaks | Os ajustes do Windows ([seção 14](#14-ajustes-do-windows)) e o ponto de restauração |
+| **Só numa interface** | |
+| Menus | Os menus do console (`Console` no `Modules.psd1`) |
+| GuiHost | A ponte entre as ações e a janela (`Gui`) |
+| GuiDesign | Cores, ícones, tamanhos, as regras do desenho do Início e a leitura da saída para o resumo (`Gui`) |
 
 ### 7.4 As decisões de arquitetura
 
@@ -453,7 +458,7 @@ Um modelo real e curto é o `Invoke-WinForgeReport` (`Reports.psm1`).
 | `Exit-WinForgeAction -Result` | O fim. Sozinha, o resultado vira o desfecho que a janela mostra; dentro de um fluxo, quem decide o desfecho é o fluxo. |
 | `New-WinForgeResult -Kind -Detail -Title -Data` | O `WinForge.Result`. `Kind` é `Ok`, `Skipped`, `Warning` ou `Failed`. `Detail` é a frase curta, em minúscula, sem ponto. `Data` leva fatos para quem decide depois (`RebootRequired`, `FreedBytes`): quem decide lê `Kind` e `Data`, nunca o texto. |
 | `Get-WinForgeResultData -Result -Name` | Lê um fato de `Data` sem depender de ele existir. |
-| `Set-WinForgeResultView -Result` | A faixa do fim, quando a genérica não basta: `-Headline` (o título), `-Note` (a frase embaixo), `-Tone` (`Ok`, `Warn` ou `Bad`, quando não é a cor do `Kind`), `-Next` e `-NextLabel` (o botão do próximo passo, um Id da navegação ou um atalho do Windows) e `-HideSummary`. Fica em `Data`: o menu de texto e o histórico continuam com `Kind` e `Detail`. |
+| `Set-WinForgeResultView -Result` | A faixa do fim, quando a genérica não basta: `-Headline` (o título), `-Note` (a frase embaixo), `-Tone` (`Ok`, `Warn` ou `Bad`, quando não é a cor do `Kind`), `-Next` e `-NextLabel` (o botão do próximo passo, um Id da navegação ou um atalho do Windows) e `-HideSummary`. O botão aparece em todo fim normal (`Ok`, `Warning`, `Failed` e `Skipped`), com ou sem `-Headline`; esconder o resumo só vale com título. Fica em `Data`: o menu de texto e o histórico continuam com `Kind` e `Detail`. |
 | `Invoke-WinForgeNestedAction -Command -Arguments` | Roda uma ação inteira, com as perguntas dela, dentro de um fluxo (as etapas com você do Otimizar). |
 | `Confirm-WinForgeAction` | Sim ou não. `-DefaultKey S\|N`; `-YesLabel` e `-NoLabel` dão nomes aos botões na janela ("Reiniciar agora", "Depois"; na Limpeza, "Esvaziar" e "Cancelar"; no Desempenho, "Fechar" e "Cancelar"; no Reparo, "Reparar" e "Cancelar"; no Teste de memória, "Abrir" e "Agora não"; na Rede, "Testar" e "Cancelar"); `-Danger` quando o sim apaga sem volta. `Invoke-WinForgeTool` repassa os seus `-YesLabel` e `-NoLabel` à pergunta. |
 | `Read-WinForgeChoice -Options` | Escolha única. Cada opção: `Key`, `Label` e, se quiser, `Description`, `Accent`, `Exit` e `Danger` (apaga sem volta: botão vermelho). |
@@ -499,15 +504,15 @@ O Início lê em etapas (`Read-WinForgeHomeStep`) num runspace à parte, para a 
 
 O arranjo segue a largura da janela e o texto, sem medidas fixas por idioma:
 - **A nota:** ao lado da frase quando sobra lugar para o texto (`Test-WinForgeHeroWide`); senão, embaixo dos botões. A faixa inclinada (`Get-WinForgeHeroBand`) só aparece com a nota ao lado e fora do contraste alto; ela fica num `Canvas`, que não pede tamanho.
-- **As fileiras** (os cartões, a linha e o histórico) são `UniformGrid` com todas as partes lado a lado ou uma embaixo da outra (`Get-WinForgeHomeColumns`). Lado a lado só quando cada parte cabe inteira: a largura mínima (200 ou 240, vezes o tamanho do texto) ou a que o texto de agora pede, medida sem limite (`Measure-GuiNaturalWidth`, `Get-GuiHomeFitWidth`). O valor grande dos cartões não entra nessa conta: ele diminui até caber (`New-GuiValueBox`, uma `Viewbox` que só diminui). Um texto que chega depois da leitura refaz a conta.
+- **As fileiras** (os cartões, a linha e o histórico) são `UniformGrid` com todas as partes lado a lado ou uma embaixo da outra (`Get-WinForgeHomeColumns`). Lado a lado só quando cada parte cabe inteira: a largura mínima (200 ou 240, vezes o tamanho do texto) ou a que o texto de agora pede, medida sem limite (`Measure-GuiNaturalWidth`, `Get-GuiHomeFitWidth`). O valor grande dos cartões não entra nessa conta: ele diminui até caber (`New-GuiValueBox`, uma `Viewbox` que só diminui). Nos números do histórico, entram o nome e o número com a nota, com o recuo e o traço que eles têm lado a lado (`Frame`, que muda com as colunas). Um texto que chega depois da leitura refaz a conta.
 - **A faixa inclinada com pontos de atenção** vai só até o traço acima deles (`Get-GuiHeroBandHeight`); sem pontos, ocupa o cartão inteiro.
 
 A montagem:
 - **Cada parte entra inteira:** a nota, Seu PC (o título, os cartões e a linha), o histórico (o título, o traço e os números) e a configuração inicial são uma peça cada, e `Add-GuiHomePart` põe a peça na tela. Se o WPF recusar, ela fica de fora inteira, o aviso no alto diz qual (`Show-GuiHomeProblem`) e o motivo vai para `logs\janela.log` (`Add-WinForgeWindowProblem`, no Core.psm1), que o Pacote de suporte leva. Com `$ErrorActionPreference = "Continue"`, sem isso a parte sumiria sem aviso.
 - **A nota é montada uma vez por visita,** no fim, com a leitura guardada ou com "Lendo".
-- **A configuração inicial** usa o agendamento que a etapa da manutenção agendada leu (`ScheduleSetup`, em `Read-WinForgeHomeSchedule`), fora da thread da janela: `Get-WinForgeSetupChecklist -ScheduleDone` não consulta o Agendador de Tarefas. `Update-GuiSetupCard` só refaz a faixa quando os passos ou o Administrador mudam, e "Agora não" (`Close-GuiSetupCard`) a tira no lugar, passando o foco ao elemento anterior.
+- **A configuração inicial** usa o agendamento que a etapa da manutenção agendada leu (`ScheduleSetup`, em `Read-WinForgeHomeSchedule`), fora da thread da janela: `Get-WinForgeSetupChecklist -ScheduleDone` não consulta o Agendador de Tarefas, e, com a faixa fechada de vez, não lê nem os atalhos nem o registro do monitor. `Update-GuiSetupCard` só refaz a faixa quando os passos ou o Administrador mudam, e "Agora não" (`Close-GuiSetupCard`) a tira no lugar, passando o foco ao elemento anterior.
 - **O foco do teclado:** quando a nota é refeita, o botão que tinha o foco o recebe de volta, achado pelo que ele abre (`Get-GuiHomeHealthFocus`, `Restore-GuiHomeHealthFocus`); um botão desligado não recebe o foco, que vai ao primeiro ligado. O botão de ler de novo, desligado durante a leitura, recebe o foco de volta no fim, se a pessoa não o levou a outro lugar.
-- **O Narrador** ouve a frase da nota quando uma leitura termina, e não na volta ao Início com a leitura guardada.
+- **O Narrador** ouve a frase da nota quando uma leitura termina, e não na volta ao Início com a leitura guardada. O botão de ler de novo, só com o ícone, diz o atalho (F5) e, como ajuda, a hora da leitura, que `Set-GuiHomeStamp` atualiza.
 
 ### 10.3 Uma janela por conta
 
@@ -542,9 +547,10 @@ A janela roda no PowerShell, mas, para o Windows, é o WinForge: com o nome, o �
 
 A caixa do alto da barra lateral (Ctrl+K ou Ctrl+F) procura nas ações, nos atalhos e nas partes de página da tabela de navegação, nas páginas e nos ajustes do Windows que existem neste PC. A busca fica em `Navigation.psm1` (`Search-WinForgeNavigation`); a janela só desenha os resultados (`Show-GuiSearchResults`).
 
-- **O índice:** montado uma vez, um pouco depois de a janela abrir (`Get-WinForgeSearchIndex` e `Get-WinForgeSearchVocabulary`), com os textos sem acento e em minúsculas. A página de cada grupo de ajustes é procurada uma vez por montagem.
+- **O índice:** montado uma vez, um pouco depois de a janela abrir (`Get-WinForgeSearchIndex`, `Get-WinForgeSearchVocabulary` e a grafia das palavras, `Get-WinForgeSearchDisplayWord`), com os textos sem acento e em minúsculas. A página de cada grupo de ajustes é procurada uma vez por montagem. As partes de página (`Get-WinForgeSearchSections`) são a Aparência, de Sobre o WinForge, e a Saúde do PC, do Início; a página de cada uma vem da lista de páginas da busca (`Get-WinForgeSearchPageIndex`), que tem o Início. Os ajustes entram pelo que existe no Windows aberto (`Test-WinForgeTweakAvailable`), com a versão lida do Registro ([seção 20](#20-regras-de-engenharia)).
 - **A pontuação** (`Find-WinForgeSearchHits`): o começo do nome vale mais que o meio, o nome mais que as palavras-chave, e estas mais que a frase e o título da página; o nome exato ganha 20. Uma busca de uma palavra só acha também a página por qualquer palavra do título (o Início, só pelo nome), e o caminho recomendado da página achada (`Accent`) ganha 10 (`WinForgeSearchHighlightBonus`): vem logo depois dela, sem passar um nome exato. O singular simples vale como palavra inteira; no começo de outra palavra, como radical. Nos empates, as páginas, as ações, os atalhos do Windows e os ajustes, na ordem da barra lateral e de cada página.
-- **Quando nada tem todas as palavras:** separa as partes de uma palavra com hífen, troca uma palavra digitada errado pela mais parecida do índice (`Get-WinForgeSearchCorrection`) e, por fim, mostra os que têm parte das palavras. O Enter só abre o primeiro quando ele achou o que foi digitado; senão, só o seleciona (`Test-WinForgeSearchEnterOpens`).
+- **Quando nada tem todas as palavras:** separa as partes de uma palavra com hífen, troca uma palavra digitada errado pela mais parecida do índice (`Get-WinForgeSearchCorrection`, com no máximo 500 respostas guardadas, `WinForgeSearchMaxCorrections`) e, por fim, mostra os que têm parte das palavras. As partes de um hífen seguem para a correção e para a busca por parte das palavras quando a palavra colada não existe no índice ("limpesa-rápida"); existindo ("wi-fi"), segue a colada. O Enter só abre o primeiro quando ele achou o que foi digitado; senão, só o seleciona (`Test-WinForgeSearchEnterOpens`).
+- **A linha sob o título** (`Get-WinForgeSearchSummary`): a busca corrigida vem de `Get-WinForgeSearchCorrectedText`, com a palavra trocada na grafia da janela e nas maiúsculas de quem digitou, e as outras como foram digitadas; o texto da busca passa por `Format-WinForgeSearchQuote`, que tira as marcas de direção e troca os caracteres de controle por um espaço. O Narrador ouve a linha quando ela muda. Sem resultado, a seta para baixo leva às buscas sugeridas (`SearchSuggestionsRow`).
 - **Cada resultado** diz de onde vem (`Get-WinForgeSearchContext`): a página, "Ir para a página", ou "Página > Grupo" para um ajuste e para uma linha no grupo de uma página de ajustes. O leitor de tela ouve o caminho com vírgulas. O que a página tira neste PC (`Test-WinForgeNavItemHidden`) também sai da busca.
 - **Os idiomas:** as palavras de ligação, os sinônimos e as terminações de cada idioma ficam em `Get-WinForgeSearchTable`. A busca compara com o texto da tela, que está no idioma da interface.
 
@@ -570,13 +576,15 @@ O menu de texto (`Show-WinForgeMainMenu`, `Menus.psm1`) monta as páginas e os i
 | 2 | `Critical` | há algo crítico |
 | 3 | `Unknown` | não foi possível avaliar |
 
+O 3 vale também quando a verificação nem chega a rodar: um parâmetro errado, um arquivo ou um módulo que falta, um erro inesperado e, pelo `WinForge-Console.cmd`, o PowerShell que falta ou uma política que barra os scripts.
+
 **O JSON de `-Action Check -Json`** (`Get-WinForgeCheckReport`, em UTF-8, e nada mais na saída):
 
 ```json
 {
   "Format": "WinForge.Check",
   "Version": 2,
-  "Build": "4.0",
+  "Build": "4.5",
   "CheckedAt": "<data ISO 8601>",
   "Administrator": false,
   "Status": "Ok | Attention | Critical | Unknown",
@@ -632,6 +640,7 @@ O clique num aviso abre a ação dele na janela; o de pouco espaço (`disk`) abr
 - **Resultados que não são falha:** 0 e de 267008 a 267011 (pronta, em execução, desativada, ainda não executou).
 - **O registro de cada execução** (`scheduled-maintenance.json`) também conta: no Windows 11, a tarefa abre o PowerShell pelo `conhost --headless`, que não devolve o código de saída dele, e o Agendador mostraria como concluída uma execução em que nada funcionou. Quando o registro da execução mais recente diz isso, `Get-WinForgeScheduleStatus` marca `RecordFailed`, e o Início mostra o ponto "A última manutenção agendada falhou".
 - **Com prazo:** a leitura, a criação e a remoção da tarefa passam por `Invoke-WinForgeCimCommand` ([seção 20](#20-regras-de-engenharia)); sem resposta em 60 segundos, a tela diz que não foi possível consultar o Agendador.
+- **A tela** (`Show-WinForgeScheduledMaintenance`): com a tarefa desligada no Agendador (o Início aponta isso), o dia de agora vem em destaque, e escolhê-lo cria a tarefa de novo, ligada; a próxima execução só aparece com a tarefa ligada. A tarefa é uma só por PC: com a de outra conta, a última execução vem só do Agendador (o registro do WinForge fica na pasta de quem rodou), e criar ou remover pergunta antes, com **Substituir** ou **Remover** e **Cancelar** como padrão.
 
 ### 12.3 Rodar sem Administrador
 
@@ -654,7 +663,7 @@ O winget recusa, de um processo elevado, desinstalar e atualizar um programa ins
 ### 13.2 Instalar
 
 `WinForge.Setup.ps1` sem parâmetros, aberto da pasta extraída:
-- **a pasta:** a já instalada, ou `Arquivos de Programas\WinForge`;
+- **a pasta:** a já instalada, ou `Arquivos de Programas\WinForge` (do registro, por `Get-WinForgeProgramFilesFolders`, e não da variável `ProgramFiles`, que a conta troca);
 - **a troca:** `Install-WinForgeFiles`, a mesma da atualização;
 - **o atalho** no Menu Iniciar e, se a pessoa quiser, na Área de Trabalho;
 - **a entrada em Aplicativos instalados:** `HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\WinForge` (`Register-WinForgeInstall`), com três endereços (`Get-WinForgeInstallLinks`): o site em `URLInfoAbout`, as issues do GitHub em `HelpLink` e a página de versões em `URLUpdateInfo`. A atualização com um clique grava de novo a versão, os três endereços e o tamanho (`Update-WinForgeInstallVersion`).
@@ -672,28 +681,29 @@ sequenceDiagram
     J->>G: Save-WinForgeRelease: baixa para Downloads e confere o tamanho e o SHA-256
     J->>J: Get-WinForgeReleasePackageInfo: é um WinForge? de que versão?
     J->>J: Invoke-WinForgeSelfUpdate: outra cópia aberta? confirma
-    J->>J: Start-WinForgeUpdateInstall: extrai em update\pacote
-    J->>S: abre o Setup novo com -Update
+    J->>J: Start-WinForgeUpdateInstall: confere de novo e extrai numa pasta só do Administrador (sem instalar: update\pacote)
+    J->>S: abre o Setup novo com -Update (sem Administrador, na pasta instalada: pelo Setup instalado, com -StageUpdate)
     J->>J: Request-WinForgeAppExit: a janela fecha
     S->>S: espera o WinForge fechar (até 120 s) e fecha o monitor desta pasta
-    S->>S: Install-WinForgeFiles: guarda os arquivos em update\anterior e troca
+    S->>S: Install-WinForgeFiles: guarda os arquivos na pasta preparada (sem instalar: update\anterior) e troca
     S->>S: põe a versão nova e os endereços em Aplicativos instalados e grava update\result.json
     S->>J: abre o WinForge de novo (-Reopen)
-    J->>J: mostra o resultado, se tiver menos de 6 horas
+    J->>J: mostra o resultado, se tiver menos de 6 horas, e apaga as pastas preparadas
 ```
 
 **As garantias:**
 - **sem hash, nada é baixado:** um arquivo que não pode ser conferido não vira instalação;
 - **só endereços https de um release do próprio repositório** (`Test-WinForgeReleaseDownloadUrl`), e o nome do arquivo local é o WinForge que escolhe;
-- **a extração é conferida** (`Expand-WinForgeReleasePackage`): nenhum arquivo sai da pasta de destino;
+- **a extração é conferida** (`Expand-WinForgeReleasePackage`): nenhum arquivo sai da pasta de destino, e a pasta de dentro do zip só pode ser um nome de pasta;
+- **a versão nova só roda como Administrador de uma pasta que só o Administrador altera:** com o WinForge instalado, o zip é lido para a memória, conferido de novo pelo SHA-256 e extraído em `Arquivos de Programas\WinForge-update-<guid>`, com permissões próprias (`New-WinForgeProtectedUpdateSource`: Sistema e Administradores controlam, Usuários só leem, e o dono não muda as permissões); a cópia de segurança fica na mesma pasta (`Get-WinForgeUpdateBackupFolder`). Arquivos de Programas vem de onde o Windows a anota (`Get-WinForgeProgramFilesFolders`), e não da variável da conta. Sem Administrador, quem faz isso é o `WinForge.Setup.ps1` já instalado, com `-StageUpdate`, depois do aviso do Windows; ele só atualiza a própria pasta e confere cada argumento antes de passá-lo adiante. Com a versão instalada assinada, todos os scripts da nova precisam da assinatura do mesmo nome. As pastas saem quando o WinForge abre depois de uma atualização (menos quando alguns arquivos não voltaram: a cópia de segurança ainda serve), na preparação seguinte e na desinstalação (`Remove-WinForgeProtectedUpdateFolders`, pelo nome, e nunca por um caminho do `result.json`, que a conta grava). Sem instalar, numa pasta que a conta grava, a versão nova é extraída em `update\pacote` e nada roda como Administrador;
 - **a troca é uma coisa só:** cada arquivo do WinForge é guardado antes; os novos são copiados e conferidos pelo SHA-256; os que a versão nova não tem são apagados. Se qualquer passo falha, tudo volta ao que era;
 - **o WinForge abre de novo em qualquer caso:** na versão nova ou, se algo falhou, na de antes, com o motivo.
 
-**O contrato com as versões futuras.** Uma versão instalada abre o `WinForge.Setup.ps1` da versão **nova** assim: `-Update -Target <pasta> -WaitProcessId <ids separados por vírgula> -Reopen Gui|Console`. Uma versão nova precisa continuar aceitando esses parâmetros, ou a atualização com um clique das versões antigas quebra. Sem conseguir carregar os módulos, o Setup reabre a cópia de antes com o motivo (`Invoke-WinForgeSetupUpdateFallback`).
+**O contrato com as versões futuras.** Uma versão instalada abre o `WinForge.Setup.ps1` da versão **nova** assim: `-Update -Target <pasta> -WaitProcessId <ids separados por vírgula> -Reopen Gui|Console`. A cópia de segurança vai para a pasta de onde o Setup novo roda, quando é uma pasta preparada pelo Administrador, e para `update\anterior` nos outros casos (a 4.0 abrindo a 4.5, por exemplo). O `-StageUpdate` não faz parte do contrato: é a versão instalada chamando o próprio instalador. Uma versão nova precisa continuar aceitando esses parâmetros, ou a atualização com um clique das versões antigas quebra. Sem conseguir carregar os módulos, o Setup reabre a cópia de antes com o motivo (`Invoke-WinForgeSetupUpdateFallback`).
 
 ### 13.4 Desinstalar
 
-`WinForge.Setup.ps1 -Uninstall` (é o que Configurações > Aplicativos roda). Ele se copia para uma pasta temporária e roda de lá (`-FromTemp`), para poder apagar a pasta do WinForge. `Uninstall-WinForge` fecha o monitor e tira a entrada que o abre com o Windows, apaga a manutenção agendada, os atalhos, a entrada em Aplicativos instalados e os arquivos do WinForge (o que a pessoa pôs na pasta fica). Pergunta se apaga também os dados em `%LOCALAPPDATA%\WinForge`. Os ajustes do Windows aplicados continuam.
+`WinForge.Setup.ps1 -Uninstall` (é o que Configurações > Aplicativos roda). Ele se copia para uma pasta temporária que só os Administradores abrem (`New-WinForgePrivateFolder`, na Temp do Windows) e roda de lá (`-FromTemp`), para poder apagar a pasta do WinForge. `Uninstall-WinForge` fecha o monitor e tira a entrada que o abre com o Windows, apaga a manutenção agendada, devolve o limite de pontos de restauração que uma criação interrompida deixou em zero (com a chave `HKLM\SOFTWARE\WinForge`), tira os atalhos, a entrada em Aplicativos instalados e os arquivos do WinForge (o que a pessoa pôs na pasta fica). Pergunta se apaga também os dados em `%LOCALAPPDATA%\WinForge`. Os ajustes do Windows aplicados continuam. No fim, a cópia sai: um PowerShell escondido espera a janela do Setup fechar e apaga a pasta (`Start-WinForgeUninstallCopyCleanup`), só se ela for uma `WinForge-uninstall-<guid>` da Temp do Windows (`Test-WinForgeUninstallCopyFolder`).
 
 ## 14. Ajustes do Windows
 
@@ -714,7 +724,7 @@ sequenceDiagram
 | `Revert` | Desfaz: com o valor guardado ou, sem ele, com o padrão do Windows. |
 | `Merge` (opcional) | Junta a captura de agora com o original já guardado, quando o ajuste é aplicado de novo. |
 
-E as marcas: `Recommended` (4 ajustes), `Cosmetic` (13: só a aparência da barra de tarefas, da área de trabalho e das cores, fora da revisão do Otimizar e nunca recomendados), `Advanced` (6: energia e desempenho, escondidos em "Avançados"), `RequiresAdmin` (14), `NeedsReboot` (1), `RestartExplorer`, `UserScope`, `LaptopRisk`, `Windows11Only`, `MinBuild` e `MaxBuild` (o ajuste só aparece nas builds em que faz efeito, `Test-WinForgeTweakAvailable`), `Protected` (o Windows protege a configuração contra programas, e a tela diz onde mudar), `OnByDefault` (o padrão do Windows já é o alvo) e `NotOnModernStandby` (o Alto desempenho: fora dos PCs com Modern Standby, que só permitem o plano Equilibrado e os derivados dele; `Test-WinForgeModernStandby`, no Core.psm1, lê o campo `AoAc` de `GetPwrCapabilities` uma vez por sessão).
+E as marcas: `Recommended` (4 ajustes), `Cosmetic` (13: só a aparência da barra de tarefas, da área de trabalho e das cores, fora da revisão do Otimizar e nunca recomendados), `Advanced` (6: energia e desempenho, escondidos em "Avançados"), `RequiresAdmin` (14), `NeedsReboot` (1), `RestartExplorer`, `UserScope`, `LaptopRisk`, `Windows11Only`, `MinBuild` e `MaxBuild` (o ajuste só aparece nas builds em que faz efeito, `Test-WinForgeTweakAvailable`), `Windows11MinBuild` (um recurso do Windows 10 que saiu do Windows 11 e voltou numa atualização dele: os segundos no relógio, do 22H2 em diante), `Protected` (o Windows protege a configuração contra programas, e a tela diz onde mudar), `OnByDefault` (o padrão do Windows já é o alvo) e `NotOnModernStandby` (o Alto desempenho: fora dos PCs com Modern Standby, que só permitem o plano Equilibrado e os derivados dele; `Test-WinForgeModernStandby`, no Core.psm1, lê o campo `AoAc` de `GetPwrCapabilities` uma vez por sessão).
 
 **Os ajustes só de registro** usam `New-WinForgeRegistryTweak` (são 45; os outros 8 usam `New-WinForgeTweak` direto), que monta os quatro blocos a partir de `-Changes`: uma lista de `Path`, `Name`, `Value`, `Default` (o valor do Windows ao desfazer sem backup; sem ele, o valor é removido) e `Kind = "String"` para texto. `Also`, `AbsentIsTarget`, `AbsentUnknown` e `State = $false` ajustam como a chave lê o estado.
 
@@ -730,7 +740,7 @@ E as marcas: `Recommended` (4 ajustes), `Cosmetic` (13: só a aparência da barr
 
 **As teclas que trocam o idioma do teclado** não são uma chave: gravam por `Write-WinForgeChoiceValues`, com os valores, os caminhos e a ordem de `Get-WinForgeChoiceSpec`, e anotam no Histórico o que havia antes (`Read-WinForgeChoiceValues`) e o que foi escolhido.
 
-**A cor de destaque se escolhe nas Configurações do Windows:** a linha Cor de destaque, em Cores e transparência, é um atalho para as Cores (`ms-settings:colors`). O Windows não tem um jeito documentado de um programa trocar a cor: os valores do registro (`AccentColorMenu`, `AccentPalette`, os do DWM) não são documentados, a paleta de tons é o Windows que calcula, e a troca por eles nem sempre aparece na hora. A troca pelo WinForge foi retirada na 4.0.
+**A cor de destaque se escolhe nas Configurações do Windows:** a linha Cor de destaque, em Cores e transparência, é um atalho para as Cores (`ms-settings:colors`). O Windows não tem um jeito documentado de um programa trocar a cor: os valores do registro (`AccentColorMenu`, `AccentPalette`, os do DWM) não são documentados, a paleta de tons é o Windows que calcula, e a troca por eles nem sempre aparece na hora.
 
 ## 15. Histórico de mudanças e desfazer
 
@@ -743,14 +753,14 @@ E as marcas: `Recommended` (4 ajustes), `Cosmetic` (13: só a aparência da barr
 | `registry` | Um `.reg` e os valores de uma limpeza do registro | Só backups da pasta `RegistryBackups` do WinForge, e só das chaves que a limpeza toca |
 | `startup` | Itens do que abre com o Windows | Só o que o WinForge gerencia: as marcas `StartupApproved` do Windows e as tarefas que a tela Gerenciar inicialização mostra hoje |
 | `tweak` | Um ajuste; o que só aparece com o Explorador reiniciado (`RestartExplorer`) ou só vale depois de reiniciar o PC (`RebootRequired`) diz isso, e a tela oferece o Explorador uma vez, no fim | O original do `tweak-backup.json` |
-| `dns` | O DNS dos adaptadores | Pede Administrador |
+| `dns` | O DNS dos adaptadores | Pede Administrador; o backup vem do registro do computador (`HKLM\SOFTWARE\WinForge`, valor `DnsBackup`), que só Administrador grava, e o das versões anteriores, na pasta de dados, não é usado |
 | `feature` | Um recurso opcional do Windows | Só os recursos do catálogo; pede Administrador |
 | `keyboard-hotkeys` | As teclas que trocam o idioma (os três de `Keyboard Layout\Toggle`), como eram antes da escolha (`Undo-WinForgeChoiceChange`) | Os caminhos vêm de `Get-WinForgeChoiceSpec`, e não do diário; cada valor é conferido pelo formato (`ConvertFrom-WinForgeChoiceValues`), e um que não confere recusa o desfazer; se a escolha de agora não é a que o WinForge gravou, nada é gravado por cima; com o WinForge elevado com outra conta, recusa |
 | `winget-pin` | Os marcadores do winget (`winget pin`) de cada programa: o que foi marcado sai, e o que foi tirado volta com o mesmo tipo (comum, `--blocking` ou `--version`) e a mesma fonte | Só IDs de pacote do winget, tipos conhecidos e faixas de versão simples (`Test-WinForgeWingetPinId`); com o WinForge elevado com outra conta, recusa, porque os marcadores ficam no perfil da conta |
 
 **Sem desfazer, de propósito:** tirar da inicialização o que sobrou de um programa desinstalado (Gerenciar inicialização > Remover o que sobrou) entra no histórico só como registro. O item não abria nada, e o programa, se voltar a ser instalado, põe o dele de novo; um desfazer que gravasse de volta numa chave Run de todos os usuários o comando lido do diário seria um jeito de um programa da conta fazer algo abrir na sessão de qualquer pessoa do PC.
 
-**Só o que esta versão sabe desfazer:** `Test-WinForgeChangeUndoable` (`Core.psm1`) oferece o desfazer só para os tipos da tabela acima (`$script:WinForgeUndoKinds`, um para cada caso do `Undo-WinForgeChange`). Uma anotação de outro tipo, como a cor de destaque das versões de teste da 4.0 ou uma de versão mais nova, fica no histórico entre as mudanças sem desfazer, em vez de mostrar um desfazer que só falharia.
+**Só o que esta versão sabe desfazer:** `Test-WinForgeChangeUndoable` (`Core.psm1`) oferece o desfazer só para os tipos da tabela acima (`$script:WinForgeUndoKinds`, um para cada caso do `Undo-WinForgeChange`). Uma anotação de outro tipo (gravada por uma versão de teste ou por uma versão mais nova) fica no histórico entre as mudanças sem desfazer, em vez de mostrar um desfazer que só falharia.
 
 **Mudanças que voltam juntas:** o desfazer do DNS volta ao de antes da primeira troca e tira todas as trocas da lista. Com várias marcadas, `Show-WinForgeChangeHistory` relê o diário antes de cada uma e pula a que outra da mesma lista já cobriu: ela não é desfeita, contada nem anotada de novo.
 
@@ -764,21 +774,21 @@ Tudo fica em `%LOCALAPPDATA%\WinForge` (`Get-WinForgeDataPath`), por conta:
 
 | Arquivo ou pasta | O que guarda |
 |---|---|
-| `settings.json` | As preferências: `Language`, `Theme`, `Window` (tamanho e posição), `AgentPausedUntil`, `AntivirusMode`, `SetupCardClosed`, `UninstalledPrograms`, `RestorePointFrequencySaved`, `CatalogCheckedAt`, `LastCheckup`, `MemoryTestRequestedAt`, `MemoryTestSeenAt`, `BlueScreenSeenAt`, `UpdateLatest` e `UpdateCheckedAt` (a última versão publicada que uma consulta leu, e quando) e `UpdateAnnounced` (a versão que o monitor já avisou) |
+| `settings.json` | As preferências: `Language`, `Theme`, `Window` (tamanho e posição), `AgentPausedUntil`, `AntivirusMode`, `SetupCardClosed`, `UninstalledPrograms`, `CatalogCheckedAt`, `LastCheckup`, `MemoryTestRequestedAt`, `MemoryTestSeenAt`, `BlueScreenSeenAt`, `UpdateLatest` e `UpdateCheckedAt` (a última versão publicada que uma consulta leu, e quando) e `UpdateAnnounced` (a versão que o monitor já avisou) |
 | `changes.json` | O histórico de mudanças |
 | `tweak-backup.json` | Os valores originais dos ajustes |
 | `last-maintenance.json`, `maintenance-history.json` | A última manutenção e as 20 mais recentes |
 | `agent.json` | Quando cada conferência do monitor rodou e cada aviso apareceu |
 | `scheduled-maintenance.json` | A última execução da manutenção agendada (quando, quanto liberou, onde está o relatório) |
 | `catalog.json` | A cópia baixada dos dados online |
-| `dns-backup.json` | O DNS de antes da troca |
+| `dns-backup.json` | O DNS de antes da troca, das versões anteriores: não é lido (o de agora fica no registro, [seção 16.3](#163-o-winforge-no-windows)); a primeira troca de DNS o apaga |
 | `window-request.json` | O pedido de uma segunda abertura para a janela aberta |
 | `monitor.lnk` | O atalho que a janela elevada entrega ao Explorador para abrir o monitor sem elevação |
 | `logs\` | O log de cada sessão (os 20 mais recentes), o tempo de abertura (`abertura.log`) e as partes da janela que o WPF recusou (`janela.log`) |
 | `reports\` | Os relatórios |
 | `support\` | O pacote de suporte, quando a janela roda com a conta de outro Administrador (a pasta Downloads seria a dela) |
 | `RegistryBackups\` | Os backups da limpeza do registro |
-| `update\` | A atualização: `pacote` (a versão nova extraída), `anterior` (a cópia dos arquivos de antes) e `result.json` |
+| `update\` | A atualização: `pacote` (a versão nova extraída, quando o WinForge roda sem instalar), `anterior` (a cópia dos arquivos de antes, idem) e `result.json` |
 | `run\` | Uma pasta por execução sem Administrador, gravada pelo `WinForge.Unelevated.ps1` e apagada no fim ([seção 12.3](#123-rodar-sem-administrador)) |
 
 ### 16.2 As regras do estado
@@ -800,6 +810,8 @@ Tudo fica em `%LOCALAPPDATA%\WinForge` (`Get-WinForgeDataPath`), por conta:
 | Um monitor por sessão | Mutex `Local\WinForge.Agent`; evento `Local\WinForge.Agent.Stop` |
 | Trava dos arquivos de estado | Mutex `Local\WinForge.State` |
 | Programas mantidos na versão atual | Os marcadores do próprio winget (`winget pin`), no perfil da conta |
+| O limite de pontos de restauração original, durante a criação de um ponto | `HKLM\SOFTWARE\WinForge`, valores `RestorePointFrequencyExisted` e `RestorePointFrequencyValue` (o que havia em `SystemRestorePointCreationFrequency`). Saem no fim; uma criação interrompida é desfeita pelo ponto seguinte ou pela desinstalação |
+| O DNS de antes da troca (Rede > Trocar o servidor DNS) | `HKLM\SOFTWARE\WinForge`, valor `DnsBackup` (o JSON `WinForge.DnsBackup`). Sai depois de desfeita a troca e na desinstalação que apaga os dados |
 
 ## 17. O que vai para a internet
 
@@ -828,7 +840,7 @@ O WinForge funciona como o gettext: **o texto em português é a chave**. Em por
 - **No código:** todo texto da interface passa por `Get-WinForgeText 'Texto com {0}' "$valor"`. Os argumentos preenchem `{0}`, `{1}`... e já chegam como texto. Uma tradução com marcadores errados não derruba a ação: vale o modelo em português. Para o mesmo texto em português com traduções diferentes conforme o uso, `Get-WinForgeContextText -Context` (como o `msgctxt` do gettext).
 - **Qual idioma** (`Resolve-WinForgeLanguage`), nesta ordem: a variável `WINFORGE_LANG` (é o que o `-Language` do menu de texto usa); a escolha em Sobre o WinForge > Idioma (`Language` em `settings.json`: `Auto`, `pt`, `en` ou `es`); e o idioma de exibição do Windows (português, inglês ou espanhol; qualquer outro, inglês).
 - **Uma vez por processo** (`Get-WinForgeLanguage`): o idioma resolvido fica no processo (`AppDomain`), para a janela, o Início e as ações falarem a mesma língua mesmo que a escolha mude no meio. A escolha nova vale na próxima vez que o WinForge abrir.
-- **Atualizar as traduções:** `tools/Update-WinForgeTranslations.ps1` lê os textos do código (as chamadas de `Get-WinForgeText` e `Get-WinForgeContextText` com texto fixo, os atributos visíveis do XAML e o catálogo de programas), grava `tools/WinForge.pot` e junta o modelo em cada `.po`. Os textos novos entram sem tradução, e os que saíram vão para o fim como obsoletos (`#~`). Os comentários `#.` dizem o que entra em cada `{0}`. São 5.786 textos.
+- **Atualizar as traduções:** `tools/Update-WinForgeTranslations.ps1` lê os textos do código (as chamadas de `Get-WinForgeText` e `Get-WinForgeContextText` com texto fixo, os atributos visíveis do XAML e o catálogo de programas), grava `tools/WinForge.pot` e junta o modelo em cada `.po`. Os textos novos entram sem tradução, e os que saíram vão para o fim como obsoletos (`#~`). Os comentários `#.` dizem o que entra em cada `{0}`. São 5.842 textos.
 
 **Para não quebrar a tradução:**
 - o texto vai inteiro para `Get-WinForgeText`, com marcadores. Montar uma frase de pedaços traduzidos separados quebra a ordem das palavras em outra língua;
@@ -839,7 +851,7 @@ O WinForge funciona como o gettext: **o texto em português é a chave**. Em por
 
 `GuiDesign.psm1` tem só dados e lógica, sem WPF: a janela monta os controles a partir dele, e tudo nele pode ser conferido fora do Windows.
 
-- **Temas** (`Get-WinForgePalette -Name Light|Dark`): 46 cores por tema. Cada chave vira um pincel `<Chave>Brush` nos recursos da janela, com os mesmos nomes no XAML. Os cinzas são neutros, e o destaque é o laranja da face da bigorna do ícone; `Hero` e `HeroPanel` são o cartão da nota e a faixa dele, e `Bar`, a barra de uso do disco. Com o contraste alto do Windows ligado, valem as cores do sistema (`Get-WinForgeHighContrastPalette`). O tema escolhido fica em `Theme` (`System`, `Light` ou `Dark`).
+- **Temas** (`Get-WinForgePalette -Name Light|Dark`): 44 cores por tema. Cada chave vira um pincel `<Chave>Brush` nos recursos da janela, com os mesmos nomes no XAML. Os cinzas são neutros, e o destaque é o laranja da face da bigorna do ícone; `Hero` e `HeroPanel` são o cartão da nota e a faixa dele, e `Bar`, a barra de uso do disco. Com o contraste alto do Windows ligado, valem as cores do sistema (`Get-WinForgeHighContrastPalette`). O tema escolhido fica em `Theme` (`System`, `Light` ou `Dark`).
 
 | Cor | Claro | Escuro |
 |---|---|---|
@@ -855,9 +867,11 @@ O WinForge funciona como o gettext: **o texto em português é a chave**. Em por
 
 - **Contraste (WCAG 2.2):** todo texto passa de 4,5:1 sobre a janela, a barra lateral, os cartões, o fundo dos cartões sob o mouse, o cartão da nota e a faixa dele. Os contornos que mostram um controle ou um estado, os traços da nota e a barra de uso do disco passam de 3:1. No tema claro, o laranja é mais escuro que o do ícone, para o texto branco no botão passar de 4,5:1.
 - **Tipografia** (`Get-WinForgeTypeRamp`): Caption 12, Body 14, BodyLarge 18, Subtitle 20, Title 28, TitleLarge 40 e Display 68 (a nota do Início), multiplicados pelo tamanho do texto do Windows (de 1 a 2,25, `Get-WinForgeTextScale`). No XAML, os tamanhos vêm desses recursos (`CaptionSize`, `BodySize`, `TitleLargeSize`...). Os títulos usam o recurso `DisplayFont`, em negrito: a Segoe UI Variable Display quando o Windows tem o negrito dela de verdade, e não simulado (`Get-GuiDisplayFont`); senão, a Segoe UI.
-- **Ícones** (`Get-WinForgeIconData`): desenhos de traço numa caixa de 24 x 24. Um nome desconhecido vira o de reticências.
+- **Ícones** (`Get-WinForgeIconData`): 58 desenhos de traço numa caixa de 24 x 24. Um nome desconhecido vira o de reticências. A janela os desenha com o traço de 1,5 px na tela em qualquer tamanho (`New-GuiIcon`); os SVG do Brand Kit fazem o mesmo nos navegadores.
+- **O ícone do programa** (`assets/WinForge.ico`): 10 tamanhos, de 16 a 256 px, todos do desenho de `assets/WinForge.svg`. Até 48 px, a face laranja, que teria menos de 1,5 px, vira uma faixa de 2 px, e a borda do quadrado fica em pixels inteiros, para o ícone ficar nítido na barra de título, na barra de tarefas e no Alt+Tab; de 64 px para cima, é o desenho do SVG. Os quadros até 48 px são BMP de 32 bits, e os maiores, PNG. O `tools/brand-kit/icon.py` refaz o arquivo a partir do SVG.
 - **A faixa do resultado:** a ação diz o que mostrar com `Set-WinForgeResultView` ([seção 9](#9-o-contrato-de-uma-ação)), e a janela decide como (`Get-WinForgeRunView`). A ação escolhe no máximo o tom (`Ok`, `Warn` ou `Bad`); as cores e os tamanhos são da janela.
 
+A marca (o logo, as cores e as fontes fora da janela) está em [brand/README.md](../brand/README.md).
 
 ## 20. Regras de engenharia
 
@@ -869,22 +883,32 @@ O WinForge funciona como o gettext: **o texto em português é a chave**. Em por
 **Formato dos arquivos** (`.editorconfig`, `.gitattributes`)
 - `.ps1`, `.psm1` e `.psd1`: UTF-8 **com BOM** (o PowerShell 5.1 só lê acentos assim) e CRLF.
 - `.cmd`: só ASCII, sem BOM.
-- `.md`, `.xaml`, `.po`, `.pot`, `.json` e `.svg`: UTF-8 sem BOM e CRLF.
-- `.gitattributes`, `.gitignore`, `.editorconfig` e `LICENSE`: LF.
-- Recuo de 4 espaços (2 em XAML, JSON e SVG), nova linha no fim, sem espaço sobrando no fim da linha.
+- `.md`, `.xaml`, `.po`, `.pot`, `.json`, `.svg`, `.css`, `.py` e `.txt`: UTF-8 sem BOM e CRLF.
+- `.gitattributes`, `.gitignore`, `.editorconfig`, `LICENSE` e os `.yml` de `.github/`: LF.
+- Recuo de 4 espaços (2 em XAML, JSON, SVG, CSS e YAML), nova linha no fim, sem espaço sobrando no fim da linha.
 
 **Robustez**
-- **WMI com prazo:** toda consulta direta leva `-OperationTimeoutSec` e fica num `try`. Os comandos que rodam sobre o WMI sem esse parâmetro (`Get-MpComputerStatus`, `Get-NetFirewallProfile`, `Get-Partition`, `Get-PnpDevice`, `Get-ScheduledTask`...) passam por `Invoke-WinForgeCimCommand`, com 60 segundos (`$script:WinForgeCimTimeoutSec`). Um WMI com defeito não pode travar a janela.
+- **A versão do Windows pelo Registro:** `Get-WinForgeWindowsBuild` (Core.psm1) lê o `CurrentBuildNumber` primeiro e só consulta o WMI sem ele: a janela monta o índice da busca e a lista de ajustes na thread dela, e o WMI parado ou com defeito a deixaria parada pelo prazo inteiro.
+- **WMI com prazo:** toda consulta direta leva `-OperationTimeoutSec` e fica num `try`. Os comandos que rodam sobre o WMI sem esse parâmetro (`Get-MpComputerStatus`, `Get-NetFirewallProfile`, `Get-Partition`, `Get-PnpDevice`, `Get-ScheduledTask`...) passam por `Invoke-WinForgeCimCommand`, com 60 segundos (`$script:WinForgeCimTimeoutSec`). Os pontos de restauração vêm da classe `SystemRestore` por `Get-CimInstance` (`Get-WinForgeRestorePoints`), e não pelo `Get-ComputerRestorePoint`, que não tem prazo. Um WMI com defeito não pode travar a janela.
+- **Logs do Windows com prazo:** só por `Read-WinForgeEventRecords` (Diagnostics.psm1), com 30 segundos para a leitura inteira (`$script:WinForgeEventLogTimeoutSec`) e cada registro pedido com o tempo que sobra. O `ReadEvent()` sem argumento espera o serviço de log sem fim. No prazo, `TimeoutException`, com a frase do WinForge; os registros e o leitor são liberados também na falha.
 - **Um prazo só por tela:** quando uma leitura pelo `Invoke-WinForgeCimCommand` esgota o prazo (o erro é `TimeoutException`), as leituras seguintes do mesmo serviço na mesma tela não são feitas: travariam igual, cada uma pelo prazo inteiro. A Saúde dos discos faz assim com as partições e os contadores, e Sobre este PC para as leituras do WMI quando o Windows e o processador não respondem.
 - **O reinício pendente é um só:** `Get-WinForgePendingReboot` (o que o Início, o Diagnóstico, a Verificação do PC, o monitor e o Otimizar mostram) parte de `Test-WinForgeServicingRebootPending` (as chaves da manutenção dos componentes e o pending.xml, o que segura o DISM e o SFC) e soma os outros motivos. Uma tela não pode dizer "nenhum reinício pendente" enquanto outra pede para reiniciar.
-- **O ping é um só:** `Get-WinForgePingReplies` manda os pacotes a todos os endereços juntos, uma rodada por segundo, pela classe Ping do .NET (um `Ping` por pedido: a mesma instância não aceita dois envios ao mesmo tempo), com 2 segundos por resposta e a espera em fatias (`Wait-WinForgeTask`), para o Parar funcionar. Nada na Rede usa o `Test-Connection`, que responde de um jeito em cada PowerShell.
+- **O ping é um só:** `Get-WinForgePingReplies` manda os pacotes a todos os endereços juntos, uma rodada por segundo, pela classe Ping do .NET (um `Ping` por pedido: a mesma instância não aceita dois envios ao mesmo tempo), com 2 segundos por resposta, um prazo só por rodada e a espera em fatias (`Wait-WinForgeTask`), para o Parar funcionar. Nada na Rede usa o `Test-Connection`, que responde de um jeito em cada PowerShell. Um site se pinga pelo endereço: o nome vira endereço antes (`Test-WinForgePing`).
+- **Nomes com prazo:** perguntar ao DNS só por `Resolve-WinForgeDnsNames` (Core.psm1), que pergunta os nomes juntos e espera com um prazo só (5 segundos), ou por `Test-WinForgeDnsResolution`, que passa por ela. O `GetHostAddresses` sem prazo espera o cliente DNS do Windows desistir de um servidor que não responde (10 segundos por nome).
+- **Consultas de rede ao WMI com prazo:** `Get-NetAdapter`, `Get-NetIPAddress`, `Get-NetIPInterface`, `Get-NetIPConfiguration`, `Get-NetConnectionProfile`, `Get-DnsClientServerAddress` e `Get-VpnConnection` só por `Invoke-WinForgeNetQuery` (Network.psm1), com o prazo do `Invoke-WinForgeCimCommand`. Depois de uma sem resposta, as próximas desistem na hora, por 5 minutos (`Test-WinForgeNetQueryStuck`); quem lê uma lista vazia confere isso antes de dizer "nenhum adaptador". As gravações (`Set-DnsClientServerAddress`, `Clear-DnsClientCache`) ficam diretas.
 - **O que o Windows diz da conexão é um indício:** `Get-WinForgeInternetConnection` lê o indicador de conectividade do Windows pela API dele (`Windows.Networking.Connectivity`), na hora e sem o WMI. A faixa da Rede mostra o que ele diz e leva ao teste, que confirma; o teste e o reparo só mudam o conselho pelo acesso limitado (a rede que pede login) quando os pacotes também falham.
-- **Serviços com prazo:** ligar e parar um serviço do Windows só por `Start-WinForgeService` e `Stop-WinForgeService` (WindowsUpdate.psm1), com 30 segundos. O `Start-Service` espera sem limite um serviço preso em "Iniciando". `Start-WinForgeService` espera um serviço que ainda está parando antes de pedir para ligar, como no exemplo da Microsoft, e diz no erro o que houve ("continua ligando", "continua parando" ou "parou logo depois de ligar").
+- **Serviços com prazo:** ligar e parar um serviço do Windows só por `Start-WinForgeService` e `Stop-WinForgeService` (WindowsUpdate.psm1), com 30 segundos. O `Start-Service` espera sem limite um serviço preso em "Iniciando". `Start-WinForgeService` espera um serviço que ainda está parando antes de pedir para ligar, como no exemplo da Microsoft, e diz no erro o que houve ("continua ligando", "continua parando" ou "parou logo depois de ligar"). Antes de parar um serviço que pode estar ligando ou parando, `Wait-WinForgeServiceSettled` espera ele assentar, com prazo: nesses estados o Windows recusa o pedido de parar.
+- **Ação longa e a bateria:** uma ação que leva muitos minutos mexendo no Windows ou no disco, pedida sozinha, avisa da bateria e pergunta com o Não como padrão: no Reparo, `Show-WinForgeBatteryNotice` (o reparo completo, o DISM e o SFC pelo `-BatteryNotice` de `Invoke-WinForgeTool`, Otimizar a unidade num HD e o reparo do disco agendado); o Otimizar, a verificação completa do antivírus e a instalação das atualizações têm o mesmo cuidado. Dentro do Otimizar, quem avisa é ele.
 - **Chamadas que o Parar não interrompe por dentro** (a consulta COM do Windows Update) rodam em `Invoke-WinForgeInBackground`, com espera em fatias curtas. Quem tem outras leituras a fazer enquanto isso usa as duas metades, `Start-WinForgeInBackground` e `Receive-WinForgeInBackground` (o prazo conta desde o começo), e larga num `finally`, com `Stop-WinForgeInBackground`, a tarefa que não chegou a receber: é assim que o Estado da proteção e a auditoria consultam o Windows Update (`Start-WinForgePendingUpdatesSearch` e `Get-WinForgePendingWindowsUpdates -Search`) enquanto leem o resto. A instalação do Windows Update (`Invoke-WinForgeUpdateInstall`) começa por `Start-WinForgeInBackground`, espera com o andamento na tela e larga a tarefa num `finally`, com `Stop-WinForgeInBackground`.
 - **Programas nativos** (DISM, SFC, winget...) rodam por `Invoke-WinForgeNative` ou `Invoke-WinForgeCapture`, que capturam a saída para a janela e tratam o código de saída.
+- **O winget que só consulta tem prazo:** as listas (`winget list`, `winget list --id`, `winget search`, `winget upgrade`, `winget pin list`), a lista do backup (`winget export`) e a atualização da lista de pacotes (`winget source update`) só por `Start-WinForgeWingetRead` e `Receive-WinForgeWingetRead` (Software.psm1), num runspace à parte: 120 segundos para as listas (`$script:WinForgeWingetReadTimeoutSec`) e 300 para a lista de pacotes (`$script:WinForgeWingetSourceTimeoutSec`) e para a lista do backup (`$script:WinForgeBackupExportTimeoutSec`, Backup.psm1). Sem resposta, o winget é encerrado e `Problem` diz por quê; o que ele escreveu vai para os detalhes técnicos por `Write-WinForgeWingetEcho`. Também no monitor na bandeja. Instalar, atualizar, desinstalar e importar continuam por `Invoke-WinForgeNative` e `Invoke-WinForgeCapture`, sem prazo: uma instalação pode demorar, e o Parar a interrompe.
+- **O Parar cancela o que o Windows Update está fazendo:** interrompida, `Invoke-WinForgeUpdateInstall` marca `$State.Abort`, e o script da instalação, ao sair, pede o `RequestAbort` do download ou da instalação em andamento. O tempo-limite só para de acompanhar, de propósito, e a tela diz que o Windows pode continuar.
+- **A primeira letra maiúscula só por `ConvertTo-WinForgeHeadline`** (Security.psm1, usada por todos os módulos), pela regra invariante: o `ToUpper()` sem argumento segue o idioma do Windows (em turco, "i" vira "İ"). Uma frase que começa por uma lacuna leva o texto pronto nela ("{0} neste Windows, e este reparo não o recria."), e não a primeira letra numa lacuna e o resto em outra.
 - **Uma parte da janela entra inteira:** monte a parte numa peça e ponha-a na tela de uma vez, como o Início faz (`Add-GuiHomePart`). Uma recusa do WPF vai para o log da janela e para um aviso, e não some.
 - **Nenhum `catch` vazio:** no mínimo um `Write-Verbose` com o motivo, ou um comentário que diga por que o erro não importa.
 - **Apagar pastas do WinForge** só com `Remove-WinForgeFolder`: o `Remove-Item -Recurse` do PowerShell 5.1 segue junções e, elevado, alcançaria pastas do sistema.
+- **Limpar uma pasta que outras contas do PC alteram** (a Temp do Windows; `Test-WinForgeSharedFolder` decide pelas permissões, e o perfil da conta não conta) só pela listagem de limpeza (`Get-WinForgeFolderListing -Cleanup`) e pela exclusão sem entrar em pastas (`Clear-WinForgeFolderContents -Shared`, `Remove-WinForgeSharedItem`): os arquivos soltos, as pastas vazias e os atalhos de pasta saem, e as outras pastas ficam. Entrar numa pasta dessas para apagar o que está dentro, pelo caminho, deixa outra conta trocar a pasta por uma junção entre a leitura e a exclusão; conferir antes não resolve. O tamanho prometido antes da pergunta vem da mesma listagem (`Get-WinForgeFolderSize -Cleanup`).
+- **Arquivos só na nuvem** (o OneDrive com arquivos sob demanda) se reconhecem por `Get-WinForgeCloudOnlyAttributeMask`: não são abertos para conferir nada (o Windows os baixaria) e não contam no que ocupa o disco (`Local` em `Get-WinForgePathStats`).
 - **Caminhos na linha de comando** sempre por `ConvertTo-WinForgeCommandLineArgument`: um caminho que termina em barra invertida engoliria os argumentos seguintes.
 - **A identidade na barra de tarefas** só por `Get-WinForgeAppId -Root`, nunca um texto fixo, e todo atalho que abre a janela a leva (`Get-WinForgeLaunchDefinition`) ([seção 10.6](#106-o-botão-na-barra-de-tarefas)).
 - **O REG_DWORD não tem sinal:** o provedor do registro devolve um DWORD acima de 2.147.483.647 como UInt32 (as cores do Windows, com o alfa em FF, passam disso), e `[int]` desse valor dá erro. Grave por `Set-WinForgeRegistryDWord` ou `Set-WinForgeRegistryValue`, que levam o número ao Int32 com os mesmos 32 bits (`ConvertTo-WinForgeRegistryDWord`; o QWORD, `ConvertTo-WinForgeRegistryQWord`), e compare pelo mesmo caminho.
@@ -894,7 +918,26 @@ O WinForge funciona como o gettext: **o texto em português é a chave**. Em por
 - **Segredos fora do log:** `Write-WinForgeSecret` grava `[fora do log]` no lugar do valor, na janela; no menu de texto, o log pausa durante a linha.
 - **Administrador só onde precisa:** a janela roda elevada; o monitor e a tarefa agendada nunca. A verificação rápida e o atalho não pedem.
 - **O que vem de fora do código é conferido** antes de virar mudança no Windows: o diário e os backups (numa pasta em que qualquer programa da conta grava), o catálogo baixado e o pedido de outra abertura da janela.
+- **As pastas que a pessoa e o Windows configuram não levam a limpeza ao sistema:** a pasta Downloads (do registro da conta) e a variável TEMP são recusadas dentro do Windows e dos programas (`Test-WinForgeSystemDataPath`, a mesma regra dos duplicados; uma TEMP dentro do Windows só vale se for a Temp do Windows), além da raiz do disco, do perfil e das outras pastas pessoais. A sobra do Apagar o espaço livre (`EFSTMPWP`, na raiz da unidade, onde qualquer conta cria pastas) só é apagada quando é uma pasta de verdade de uma conta de confiança (`Test-WinForgeCipherLeftoverOwned`).
+- **O que o WinForge elevado grava de volta no Windows fica onde só Administrador grava:** o limite de pontos de restauração original, durante a criação de um ponto, e o DNS de antes da troca, que o desfazer põe como o DNS do PC, vão para `HKLM\SOFTWARE\WinForge`, e não para a pasta de dados (`%LOCALAPPDATA%`), que qualquer programa da conta altera. O backup do DNS das versões anteriores, que ficava lá, nunca é lido.
+- **Segredos em arquivo só numa pasta fechada:** as senhas do Wi-Fi exportadas em texto (a Senha do Wi-Fi) e a cópia de trabalho da restauração das redes de um backup ficam numa pasta de `New-WinForgePrivateFolder` (Core.psm1): na Temp do Windows, criada já sem herança e só com os Administradores e o SYSTEM (pelos SIDs), com nome aleatório, apagada no fim. A Temp da conta (`%TEMP%`) não serve: os programas da conta, sem Administrador, leem o que está nela.
+- **O que o WinForge elevado roda ou junta não passa por uma pasta da conta:** a cópia do Setup que desinstala e a montagem do pacote de suporte ficam numa pasta de `New-WinForgePrivateFolder`, e a versão nova da atualização com um clique e a cópia de segurança dela, numa pasta de `New-WinForgeProtectedUpdateSource`, em Arquivos de Programas ([seção 13.3](#133-atualizar-com-um-clique)). Numa pasta da conta, um programa dela troca um arquivo entre a conferência e o uso, ou põe um atalho de pasta (junção) no caminho. Um arquivo baixado é conferido de novo pelos bytes que vão ser usados. Um caminho que volta por um arquivo da conta (o `result.json`) nunca é apagado, e só aparece na mensagem se for uma das pastas que a troca usa; as pastas de dados juntadas num pacote só entram quando são pastas de verdade (`Test-WinForgeRealFolder`).
+- **Fechar programas só por `Stop-WinForgeProcessGroup`,** que recusa sozinho um processo protegido (a tabela `$script:WinForgeProtectedProcessGroups`, com o motivo de cada um) e os serviços (a sessão 0, `Test-WinForgeProcessGroupService`). Programas pesando agora mostra os serviços que pesam no processador, mas eles nunca entram na lista de fechar.
+- **O texto que vem do arquivo de um programa** (a descrição e o fabricante, `Get-WinForgeStartupFileInfo`: o nome de um item das chaves Run em Gerenciar inicialização, como no Gerenciador de Tarefas) vira uma linha só e aparece junto do arquivo que abre: qualquer programa escreve o que quiser ali. O conselho "do Windows" vem do lugar do arquivo, e não desse texto.
+- **A pasta da fila de impressão que vem do registro** (`DefaultSpoolDirectory`, `Get-WinForgeSpoolFolder`) só vale quando passa pela trava (`Test-WinForgeSpoolFolderUsable`: um caminho completo num disco do PC, que não seja a raiz, sem ".", ".." nem ":" no meio, fora da rede e existente); senão, a padrão. Dela só saem os .SPL e .SHD do primeiro nível, com o Spooler parado, e uma pasta que é atalho para outro lugar não é lida.
+- **A pasta do Windows só por `Get-WinForgeWindowsFolder`** (Core.psm1), que a tira da System32 que o próprio Windows informa (`[Environment]::SystemDirectory`): as variáveis `SystemRoot` e `windir` se trocam por uma variável da conta (`HKCU\Environment`, que qualquer programa da conta grava), também no WinForge elevado, e levariam o que ele abre como Administrador (o Diagnóstico de Memória) ou apaga (a fila de impressão) para outra pasta. Só fora do Windows, as variáveis. A pasta ProgramData, pela mesma razão, só por `Get-WinForgeProgramDataFolder` (a unidade do Windows), e não pela variável `ProgramData`: o Relatório de Wi-Fi copia de lá, como Administrador. A unidade do Windows, só por `Get-WinForgeSystemDrive` (a da System32), e não pela variável `SystemDrive`; o nome do PC, por `[Environment]::MachineName`, e não pela variável `COMPUTERNAME`. O PowerShell que o WinForge abre (o atalho, o monitor, a tarefa agendada, o instalador da atualização e a desinstalação gravada em Aplicativos instalados, por `Get-WinForgePowerShellPath`), o conhost da tarefa e o taskkill do Parar vêm da System32 que o Windows informa. Nenhum programa que o WinForge executa como Administrador vem de uma pasta de variável: o `MpCmdRun.exe` do Parar vem da pasta das plataformas do Defender (com o `InstallLocation` do registro só quando está dentro dela, `Test-WinForgePathStrictlyInside`) ou da clássica, no disco do Windows.
+- **As pastas de Arquivos de Programas só por `Get-WinForgeProgramFilesFolders`** (Core.psm1), que as lê de onde o Windows as anota (`ProgramFilesDir` e `ProgramFilesDir (x86)` em `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion`, na vista de 64 bits e sem expandir variáveis, por `Read-WinForgeMachineValue`): as variáveis `ProgramFiles` e `ProgramFiles(x86)` vêm do perfil da conta, como as outras, e levariam o atualizador que o WinForge executa como Administrador (o do Edge e o do Google, no Otimizar) para uma pasta da conta. Um valor que não é um caminho completo numa unidade, com `..` ou outra variável, ou cuja pasta não existe vale a pasta de sempre na unidade do Windows.
+- **Um arquivo que guarda um segredo nunca sobrescreve outro:** a cópia da chave do BitLocker é criada com `FileMode.CreateNew` (e " (2)" até " (50)" quando o nome está ocupado), com o nome do PC limpo das letras que um nome de arquivo não aceita (`Get-WinForgeKeyFileComputerName`).
+- **As consultas ao Defender só por `Invoke-WinForgeDefenderQuery`** (Security.psm1), com o prazo do `Invoke-WinForgeCimCommand`; depois de uma sem resposta, as próximas desistem na hora, por 5 minutos. O DISM (o SMB 1.0 da auditoria e a lista dos Recursos opcionais, `$script:WinForgeFeatureRead`) roda num runspace à parte, com prazo (`Invoke-WinForgeInBackground`), e devolve texto: os objetos do DISM são de outro runspace.
+- **As pastas de quem usa o PC, com o WinForge aberto pela conta de outro Administrador,** vêm do registro dessa pessoa (`Get-WinForgeInteractiveUserFolder`, Core.psm1), lido sem expandir as variáveis (o `Get-ItemProperty` as expandiria com as da conta do WinForge). O SID e a pasta do perfil dela vêm de `Get-WinForgeInteractiveUserProfile`; o Backup antes de formatar lista as pastas e os programas só da conta dela por ela (`Get-WinForgeBackupOwner`), e sem a leitura não lista os da conta do WinForge no lugar.
+- **O valor de antes de um ajuste, ao desfazer:** o backup dos originais (`tweak-backup.json`) fica em `%LOCALAPPDATA%`, que qualquer programa da conta altera, e o desfazer grava com Administrador. Os caminhos e os nomes vêm sempre do catálogo; nos valores protegidos (o `HKLM` e as políticas do usuário, `Test-WinForgeTweakProtectedPath`), o valor do arquivo só volta se for ausente, um número ou um texto de até 260 letras (`Test-WinForgeTweakOriginalUsable`, Tweaks.psm1); senão, vale o padrão do Windows. No perfil da própria conta, volta como está.
+- **O Explorador aberto à mão** (`Restart-WinForgeExplorerShell`, Core.psm1, quando o Windows não o relança) vem da pasta do Windows que o próprio Windows informa (`Get-WinForgeWindowsFolder`), e a Proteção do Sistema é ligada na unidade dele (`Get-WinForgeSystemDrive`).
+- **A pasta Documentos da exportação e da importação dos ajustes** é a de quem usa o PC com o WinForge aberto pela conta de outro Administrador (`Get-WinForgeTweakDocumentsFolder`, com o valor `Personal` do registro dela).
+- **Atualizar estado nas páginas de ajustes** (o botão e o F5) só por `Request-GuiTweaksRefresh` (WinForge.Gui.ps1): a lista lida de novo no mesmo ponto, e o foco de volta ao botão ou à chave em que estava.
+- **Os aplicativos do Windows com a conta de outro Administrador:** os endereços da tabela de atalhos (`ms-settings:`, `windowsdefender:` e `ms-windows-store:`, `Test-WinForgeShortcutAppUri`) abrem pelo Explorador da sessão, que é o de quem usa o PC (`Start-WinForgeShellOpen`, Shortcuts.psm1); abertos direto, abririam na conta do outro. Na própria conta, direto. O site, as pastas e a de logs passam sempre por `Start-WinForgeShellOpen`, e os programas do Windows (as consoles, o Gerenciador de Tarefas) abrem direto, na conta do WinForge.
+- **O Explorador nunca é aberto à mão com a conta de outro Administrador** (`Restart-WinForgeExplorerShell`): seria a área de trabalho, o Iniciar e a barra de tarefas de quem usa o PC nessa conta, com Administrador. O motivo diz como trazê-lo de volta na conta da pessoa.
 - **O zip de uma versão só é baixado com o hash publicado** e conferido (SHA-256), e só de endereços https do próprio repositório.
+- **Decidir pelo estado, e não pela frase:** quem decide compara um estado (`Kind`, `Get-WinForgeFastStartupState`, `Get-WinForgeExpoXmpState`, `Get-WinForgeDiskHeatNote`), nunca o texto traduzido que a tela mostra: a frase muda com o idioma e com a tradução.
 
 **Escrita** (as telas, o CHANGELOG e os READMEs)
 - Frases curtas, em palavras do dia a dia. "Programas", e não "software".
@@ -911,7 +954,7 @@ O WinForge funciona como o gettext: **o texto em português é a chave**. Em por
 3. **Se ela muda o PC:** `Add-WinForgeChange`, com o `Undo` quando der para desfazer.
 4. **A faixa do fim:** `Set-WinForgeResultView` quando o resultado genérico não diz o bastante.
 5. **Os textos:** rode `tools/Update-WinForgeTranslations.ps1` e traduza as linhas novas de `lang/en.po` e `lang/es.po`.
-6. **Os documentos:** a linha em [funcionalidades-4.0.md](funcionalidades-4.0.md), a entrada no `CHANGELOG.md` e, se a ação muda o que os READMEs dizem, os três READMEs ([seção 22.1](#221-a-página-do-repositório-no-github)).
+6. **Os documentos:** a linha em [funcionalidades.md](funcionalidades.md), a entrada no `docs/historico-de-builds.md` e, se a ação muda o que os READMEs dizem, os três READMEs ([seção 22.1](#221-a-página-do-repositório-no-github)).
 
 ### 21.2 Um ajuste novo
 
@@ -941,13 +984,14 @@ O WinForge funciona como o gettext: **o texto em português é a chave**. Em por
 
 ## 22. Montar e publicar uma versão
 
-1. **A versão:** `$script:WinForgeBuild` em `modules/Core.psm1` (por exemplo `"4.1"`). É o único lugar: o instalador, a atualização e o Setup leem dali.
-2. **O CHANGELOG:** a seção `## Build <versão>` no alto do `CHANGELOG.md`.
+1. **A versão:** `$script:WinForgeBuild` em `modules/Core.psm1` (por exemplo `"4.5"`). É o único lugar: o instalador, a atualização e o Setup leem dali.
+2. **O CHANGELOG:** a seção `## <versão> — <data>` no alto do `CHANGELOG.md`, com a abertura e os destaques em palavras de quem usa; ela serve de texto do release. O detalhe vai na seção `## Build <versão>` do `docs/historico-de-builds.md`: a abertura, os destaques e "Mudou para quem usa", agrupado por página.
 3. **As traduções:** `tools/Update-WinForgeTranslations.ps1`, e nenhuma linha sem tradução nos dois `.po`.
 4. **Assinar** (quando houver certificado): `tools/Sign-WinForge.ps1 -Certificate <certificado>`. Ele só assina; as assinaturas ficam dentro dos scripts.
-5. **Montar o zip:** `tools/New-WinForgePackage.ps1` grava `dist\WinForge.zip` com os arquivos de `Get-WinForgePackageFiles` dentro de uma pasta `WinForge`, o CHANGELOG das cinco builds mais recentes e o `SHA256SUMS.txt` do que está no zip. No fim, mostra o SHA-256 do zip.
-6. **Publicar no GitHub:** um release publicado (nem rascunho, nem pré-lançamento), com a tag da versão (como `v4.1`) e o arquivo com o nome exato `WinForge.zip`. O GitHub publica o SHA-256 de cada arquivo do release, e é ele que a atualização com um clique confere: sem ele, nada é baixado. Ponha também o SHA-256 que a ferramenta mostrou na página da versão, para quem baixa à mão.
-7. **A versão do zip tem de ser a da tag:** a janela avisa quando o `Core.psm1` do pacote diz outra versão.
+5. **Montar o zip:** `tools/New-WinForgePackage.ps1` grava `dist\WinForge.zip` com os arquivos de `Get-WinForgePackageFiles` dentro de uma pasta `WinForge`, o CHANGELOG das cinco versões mais recentes e o `SHA256SUMS.txt` do que está no zip. No fim, mostra o SHA-256 do zip.
+6. **Conferir num PC:** a versão montada, num Windows 10 e num Windows 11, antes de publicar ([seção 23](#23-riscos-e-limitações-conhecidas)).
+7. **Publicar no GitHub:** um release publicado (nem rascunho, nem pré-lançamento), com a tag da versão (como `v4.5.0`) e o arquivo com o nome exato `WinForge.zip`. O GitHub publica o SHA-256 de cada arquivo do release, e é ele que a atualização com um clique confere: sem ele, nada é baixado. Ponha também o SHA-256 que a ferramenta mostrou na página da versão, para quem baixa à mão.
+8. **A versão do zip tem de ser a da tag:** a janela avisa quando o `Core.psm1` do pacote diz outra versão (`v4.5.0` e `4.5` são a mesma).
 
 O link `releases/latest/download/WinForge.zip` dos READMEs sempre leva ao último release, e por isso o nome do arquivo não pode mudar.
 
@@ -964,23 +1008,44 @@ O GitHub mostra o `README.md` da raiz na página do repositório, e o da pasta `
   - **o site** (Website): `https://usewinforge.com.br`;
   - **os tópicos** (só letras minúsculas, números e hífens, até 50 caracteres cada e no máximo 20): `windows`, `windows-10`, `windows-11`, `powershell`, `wpf`, `winget`, `windows-update`, `windows-maintenance`, `pc-maintenance`, `system-maintenance`, `system-repair`, `cleanup`, `diagnostics`, `windows-tweaks`, `privacy`;
   - **Releases** marcado, para a página mostrar a versão mais recente.
+- **A imagem de prévia** (Settings > Social preview), à mão também: a `github-social-preview-1280x640.png` do Brand Kit (`05-redes-sociais`). É a imagem que aparece quando alguém compartilha o link do repositório.
+- **A captura do Início** (`docs/images/inicio.png`) entra nos três READMEs pelo endereço `raw.githubusercontent.com`, com o texto alternativo no idioma de cada um. Refaça a captura quando o Início mudar de aparência.
 - **Os selos do README** vêm do shields.io, e o da versão lê o último release publicado: sem release, ele não mostra um número.
 
 ## 23. Riscos e limitações conhecidas
 
-- **A Build 4.0 foi conferida num PC com Windows** em novembro de 2026. Antes de divulgar uma versão nova, repita a conferência num Windows 10 e num Windows 11: instalar, Verificar o PC, Otimizar, atualizar com um clique e desinstalar.
-- **Não há testes automatizados no repositório.** As conferências de cada revisão rodaram fora dele. Uma mudança no código pede a conferência de quem a fez e, antes de publicar, a conferência num PC com Windows.
+- **A 4.0 foi conferida num PC com Windows** em novembro de 2026; as mudanças da 4.5 ainda não. Antes de divulgar uma versão, repita a conferência num Windows 10 e num Windows 11: instalar, abrir pelo `WinForge.cmd`, Verificar o PC, Otimizar, atualizar com um clique a partir da versão anterior e desinstalar.
+- **Não há testes automatizados no repositório.** Uma mudança no código pede a conferência de quem a fez e, antes de publicar, a conferência num PC com Windows.
 - **Os scripts não são assinados.** O Windows pode avisar ao abrir. O `tools/Sign-WinForge.ps1` está pronto para quando houver um certificado.
 - **A atualização com um clique depende do contrato do Setup** ([seção 13.3](#133-atualizar-com-um-clique)) e do nome `WinForge.zip`. Mudar qualquer um dos dois quebra a atualização das versões já instaladas.
 - **A identidade na barra de tarefas também é contrato** ([seção 10.6](#106-o-botão-na-barra-de-tarefas)): outro cálculo daria outra identidade à mesma pasta, e os atalhos e os itens fixados dela deixariam de se juntar à janela. Quem fixou o WinForge na barra numa versão anterior desafixa e fixa de novo, uma vez.
 - **O WMI e os serviços do Windows podem não responder.** As leituras têm prazo e a janela não trava, mas um PC com o WMI quebrado mostra muitas delas como "Não foi possível ler".
+- **O backup do DNS das versões anteriores não é usado:** quem trocou o DNS numa versão anterior e atualizou volta ao DNS do roteador pelo Automático de Trocar o servidor DNS, como o Desfazer diz; um DNS fixo de antes (o da empresa, um Pi-hole) a pessoa põe de novo à mão.
+- **A rede conectada, com a Localização desligada,** vem da API de conectividade do Windows, que dá a conexão preferida: com o cabo e o Wi-Fi ligados ao mesmo tempo, a Senha do Wi-Fi pode não saber qual rede Wi-Fi está conectada, e o padrão fica no Voltar.
 - **Programas só da conta pedem o UAC ligado e a mesma conta:** com o UAC desligado, ou com a janela aberta com a conta de outro Administrador, o winget continua recusando desinstalar e atualizar esses programas, e a faixa diz o que fazer ([seção 12.3](#123-rodar-sem-administrador)).
 - **O winget pode faltar** (num Windows recém-instalado, ele chega quando a Microsoft Store se atualiza): as ações de programas dizem que falta o Instalador de Aplicativo (`Get-WinForgeWingetMissingResult`), com o botão do reparo (`Repair-WinForgeWinget`); a página Programas avisa no alto, e a restauração de um backup oferece repará-lo ali mesmo (`Register-WinForgeWinget`). Um winget antigo, sem o `winget pin`, faz Manter programas na versão atual dizer isso e levar à atualização pela Microsoft Store.
 - **A conferência do relógio é a do cabeçalho `Date` de um servidor HTTP**, com um a dois segundos de folga: até 10 segundos de diferença, o relógio conta como certo. Sem resposta desse servidor (sem internet, um portal de Wi-Fi no caminho), vale o que o `w32tm` respondeu. O Windows fora de domínio não corrige sozinho mais de 15 horas (`MaxPosPhaseCorrection` e `MaxNegPhaseCorrection`); aí o relógio só vai para a hora do servidor com a pessoa concordando, e num PC de domínio o WinForge não o muda por fora.
+- **A temperatura máxima de um disco é a que ele informa ao Windows** (`TemperatureMax`): muitos adaptadores USB e controladores não informam (ou dizem 0), e aí valem os limites fixos (70 °C num SSD, 55 °C num HD, 60 °C sem o tipo).
+- **O XMP/EXPO é deduzido da velocidade da memória** (`Get-WinForgeExpoXmpState`): o Windows não diz o perfil escolhido na BIOS. A linha do Teste de memória só aparece com a memória acima do que o módulo anuncia ou da velocidade padrão da geração.
 - **A ativação do Windows é lida pelo licenciamento do WMI**, que leva alguns segundos: por isso ela aparece em Sobre este PC e no relatório, e não no Início.
 - **O que sobrou na inicialização é reconhecido de dois jeitos** (`Get-WinForgeStartupLeftoverReason`): o arquivo que o item abre não existe mais num disco fixo, ou só sobrou o `Update.exe` do Squirrel (o instalador de programas como o Discord, o Slack e o FACEIT), sem o programa nas pastas `app-*` nem na `current`. O resto de outro atualizador que ficou para trás não é reconhecido, e o item continua na lista de ligar e desligar. Numa chave de todos os usuários, um comando com uma pasta da conta (`%LOCALAPPDATA%`...) nunca é dado como sobra: o WinForge só vê a pasta da própria conta.
 - **O backup antes de formatar guarda as senhas do Wi-Fi em texto,** e a tela avisa para proteger o backup.
+- **As pastas da Temp do Windows ficam na limpeza.** Numa pasta que outras contas alteram, a Limpeza tira só o que sai sem entrar em outra pasta ([seção 20](#20-regras-de-engenharia)). Apagar uma pasta inteira dali com segurança pede abrir cada pasta e apagar pelo que ficou aberto, e não pelo caminho, com chamadas do Windows em C#; isso só pode ser escrito e conferido num Windows de verdade, e fica para uma versão futura. A sobra do cipher, quando é dele, ainda é apagada pelo caminho. A pasta Temp da própria conta é limpa inteira: outra conta não grava no perfil.
+- **Os serviços em Programas pesando agora dependem de o Windows deixar ler o processador deles:** com o WinForge como Administrador, aparecem os que usam a partir de 5%; sem ele, nenhum, como antes. O nome de um item das chaves Run em Gerenciar inicialização é o que o arquivo do programa diz (a descrição); sem ela, o nome do valor.
+- **O Spooler de Impressão preso não é forçado:** ligando ou parando por mais de 30 segundos, o Destravar a impressão pede para reiniciar o PC. Encerrar o processo dele resolveria sem reiniciar, mas derrubaria o que outro programa estivesse imprimindo; fica para depois de conferir num PC. O aviso da bateria depende da leitura do Windows (`Win32_Battery`): sem ela, nada muda.
+- **As exclusões arriscadas são as da lista da Microsoft** (o disco inteiro, as pastas do Windows, dos programas e temporárias, os tipos e os programas que os ataques usam): uma exclusão legítima pode cair nela (um `.jpg` numa empresa, por exemplo), e a auditoria manda revisar, não apagar. A pasta de um programa instalado (`C:\Program Files\Contoso`), que a Microsoft também desaconselha, não entra: daria aviso em exclusões comuns de jogos e programas de trabalho. Sem Administrador, ou com uma política que as esconde, a linha fica fora da nota.
+- **As pastas de quem usa o PC, com o WinForge aberto pela conta de outro Administrador,** só são lidas com a sessão dessa pessoa aberta (o registro dela carregado); senão, a Verificar uma pasta oferece só "Outra pasta ou arquivo".
+- **O winget é o da conta:** o WinForge chama o `winget` pelo atalho que o Windows põe na pasta da conta (`%LOCALAPPDATA%\Microsoft\WindowsApps`), também elevado, e essa pasta é da conta. Fica assim, como limitação aceita: o `winget.exe` chamado de dentro da pasta do pacote roda fora dele, com as configurações em outra pasta, e as telas e o terminal da pessoa veriam estados diferentes; e conferir o atalho não protege, porque a pasta dele é da conta.
+- **O espaço livre do disco do Windows** (`Get-WinForgeSystemDriveFreeBytes` e `Get-WinForgeSystemDriveSpace`, Core.psm1) ainda vem da variável `SystemRoot`: só lê o espaço livre (o Início, a Limpeza, a Manutenção, o Diagnóstico e o monitor) e fica para uma versão futura. A unidade do Windows, para o resto, vem de `Get-WinForgeSystemDrive`.
+- **A instalação das atualizações pelo caminho síncrono não se cancela:** quando o Windows recusa o pedido assíncrono, o `Download()` e o `Install()` não têm cancelamento; o Parar larga o runspace, e o Windows termina a etapa em andamento.
+- **O valor de antes de um ajuste, do mesmo tipo, ainda vem do arquivo da conta:** nos valores protegidos, um número ou um texto curto do `tweak-backup.json` volta ao registro do computador ao desfazer, no caminho e no nome do catálogo. Levar esses originais para o registro do computador, como o limite de pontos e o DNS, mudaria o backup de todos os ajustes e a leitura das versões anteriores: fica para depois da conferência.
+- **O Explorador aberto à mão continua com Administrador** na própria conta, quando o Windows não o relança sozinho em 6 segundos (ele vem da pasta do Windows); com a conta de outro Administrador, ele não é aberto. Abri-lo sem Administrador pela tarefa de uma vez só (`Invoke-WinForgeLimited`) precisa de conferência num PC. O Backup antes de formatar ainda usa a pasta Documentos da conta do WinForge com a conta de outro Administrador; a função que lê a de quem usa o PC já existe (`Get-WinForgeInteractiveUserFolder`).
+- **As pastas Downloads, Documentos e Imagens da Análise de espaço** são as da conta do WinForge com a conta de outro Administrador (a Limpeza ainda não usa `Get-WinForgeInteractiveUserFolder`).
+- **As pastas da conta continuam gravadas pelo WinForge elevado** (a de dados, com os logs e as preferências, e a Downloads, com o zip baixado e o pacote de suporte): são da pessoa, por desenho. Um programa que já controla a conta e redireciona essas pastas para fora delas, com técnicas além da junção comum, fica fora dessa proteção.
+- **Outras páginas ainda decidem pastas do Windows por variáveis** (a Limpeza, o limpador de registro e a inicialização, com `WINDIR`, `ProgramFiles` e `ProgramData`, para saber o que é protegido ou o que mostrar): ficam para uma versão futura. O que o WinForge executa já não vem de variáveis.
 - **O `WinForge-Console.cmd` só reconhece a verificação rápida silenciosa quando `-Action Check` vem primeiro.** Os READMEs mostram nessa ordem.
+- **A conferência da política nos `.cmd` vê a Diretiva de Grupo e a assinatura do script que abre:** com AllSigned, um WinForge assinado por um editor em que o PC ainda não confia faz o PowerShell perguntar, e escondido a janela não abre. O modo de linguagem restrita (AppLocker, WDAC) não é conferido antes: a regra padrão do AppLocker libera Arquivos de Programas, e a conferência barraria sem motivo a cópia instalada.
+- **A pergunta do Modern Standby compila na thread da janela:** `Test-WinForgeModernStandby` (Tweaks.psm1) compila o `GetPwrCapabilities` (Add-Type) na primeira montagem do índice da busca ou da lista de ajustes, uma vez por sessão; num PC com o Windows PowerShell 5.1, pode passar de meio segundo (a medir num PC).
 
 ## 24. Glossário
 
@@ -1006,6 +1071,12 @@ O [índice da pasta docs](README.md) diz o que cada documento tem. Os que mais s
 
 | Documento | O que tem |
 |---|---|
-| [funcionalidades-4.0.md](funcionalidades-4.0.md) | Cada página e cada item, com a frase e o Administrador |
-| [CHANGELOG.md](../CHANGELOG.md) | O que mudou para quem usa |
+| [funcionalidades.md](funcionalidades.md) | Cada página e cada item, com a frase e o Administrador |
+| [CHANGELOG.md](../CHANGELOG.md) | O que mudou para quem usa, versão a versão |
+| [historico-de-builds.md](historico-de-builds.md) | O detalhe de cada build |
+| [CONTRIBUTING.md](../.github/CONTRIBUTING.md) | Como contribuir |
 | [SECURITY.md](../.github/SECURITY.md) | Como relatar uma falha de segurança |
+| [brand/README.md](../brand/README.md) | A marca: o logo, as cores, as fontes e as regras de uso |
+| [tools/brand-kit/README.md](../tools/brand-kit/README.md) | Como montar o Brand Kit a partir da marca e do código |
+
+O que mudou no código de uma versão para outra está no histórico do git.

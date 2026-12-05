@@ -1,4 +1,7 @@
-﻿# Segurança: o estado da proteção do Windows (antivírus, firewall, atualizações pendentes, ameaças) e a verificação
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Segurança: o estado da proteção do Windows (antivírus, firewall, atualizações pendentes, ameaças) e a verificação
 # do Windows Defender. Tudo usa os comandos do próprio Windows (Get-MpComputerStatus, Update-MpSignature, Start-MpScan).
 #
 # Quando outro antivírus protege o PC, o Defender fica desligado ou em modo passivo: o WinForge diz isso e não
@@ -7,6 +10,20 @@
 
 # Quanto esperar antes de ler de novo o fim da verificação, quando o registro ainda não chegou (Get-WinForgeScanFinish).
 $script:WinForgeScanFinishRetrySeconds = 2
+
+# Depois de uma consulta ao Windows Defender sem resposta no prazo (Invoke-WinForgeDefenderQuery), até quando as próximas
+# falham na hora, sem esperar o prazo de novo, e por quantos minutos.
+$script:WinForgeDefenderStuckUntil = [datetime]::MinValue
+$script:WinForgeDefenderStuckMinutes = 5
+
+# O SMB 1.0 pelo DISM (Get-WinForgeSmb1State), num runspace à parte e com prazo: a consulta do DISM não tem prazo
+# próprio. O bloco fica numa variável para os testes simularem o Windows; ele devolve o estado ("Enabled",
+# "EnablePending"...) ou "Absent" quando o recurso nem existe neste Windows.
+$script:WinForgeSmb1Read = {
+    $feature = @(Get-WindowsOptionalFeature -Online -FeatureName "SMB1Protocol" -ErrorAction Stop) | Select-Object -First 1
+    if ($null -eq $feature) { "Absent" } else { [string]$feature.State }
+}
+$script:WinForgeSmb1TimeoutSeconds = 60
 
 
 # ---------------------------------------------------------------------------
@@ -28,28 +45,83 @@ function ConvertTo-WinForgeMpDate {
 }
 
 
-function Get-WinForgeOtherAntivirus {
+function Invoke-WinForgeDefenderQuery {
     <#
-    Nomes dos antivírus registrados na Central de Segurança que não são o Defender e estão com a proteção em tempo real
-    ligada; $null quando a consulta falha. Um antivírus só registrado (vencido, desligado) não protege: o bit 0x1000 de
-    productState é o "ligado" que a própria Central de Segurança mostra. E "não consegui perguntar" não é "não há outro
-    antivírus": com o Defender desligado, a diferença é entre "não foi possível ler" e "PC desprotegido".
+    Uma consulta ao Windows Defender (Get-MpComputerStatus, Get-MpThreat, Get-MpThreatDetection, Get-MpPreference), com o
+    prazo de Invoke-WinForgeCimCommand. Quando uma não responde no prazo, o serviço do Defender está travado, e as outras
+    também esperariam o prazo inteiro, uma depois da outra (o Estado da proteção lê o estado e as ameaças; a auditoria, também
+    as exclusões): por alguns minutos, as próximas falham na hora, com o mesmo tipo de erro (TimeoutException), e cada
+    tela diz que não foi possível ler, como depois do prazo. Outros erros (um acesso negado) não contam.
     #>
+    param (
+        [Parameter(Mandatory)][string]$Name,
+
+        [hashtable]$Parameters = @{}
+    )
+
+    if ((Get-Date) -lt $script:WinForgeDefenderStuckUntil) {
+        throw (New-Object System.TimeoutException (Get-WinForgeText 'o Windows Defender não respondeu'))
+    }
+
     try {
-        $products = @(Get-CimInstance -Namespace "root\SecurityCenter2" -ClassName "AntiVirusProduct" -OperationTimeoutSec 15 -ErrorAction Stop)
+        return @(Invoke-WinForgeCimCommand -Name $Name -Parameters $Parameters)
+    }
+    catch {
+        if ($_.Exception -is [System.TimeoutException]) {
+            $script:WinForgeDefenderStuckUntil = (Get-Date).AddMinutes($script:WinForgeDefenderStuckMinutes)
+        }
+
+        throw
+    }
+}
+
+
+function Get-WinForgeSecurityCenterProducts {
+    <#
+    Os nomes dos produtos de outros fabricantes registrados na Central de Segurança do Windows (root\SecurityCenter2) e
+    ligados, de uma classe: AntiVirusProduct ou FirewallProduct. Um produto só registrado (vencido, desligado) não
+    protege: o bit 0x1000 de productState é o "ligado" que a própria Central de Segurança mostra. Exclude tira os do
+    próprio Windows. $null quando a consulta falha: "não consegui perguntar" não é "não há outro produto".
+    #>
+    param (
+        [Parameter(Mandatory)]
+        [ValidateSet("AntiVirusProduct", "FirewallProduct")]
+        [string]$ClassName,
+
+        [Parameter(Mandatory)]
+        [string]$Exclude
+    )
+
+    try {
+        $products = @(Get-CimInstance -Namespace "root\SecurityCenter2" -ClassName $ClassName -OperationTimeoutSec 15 -ErrorAction Stop)
     }
     catch {
         return $null
     }
 
-    # A vírgula impede que uma lista vazia vire $null ao sair da função ($null significa "não foi possível ler").
-    return , @(
-        $products |
-            Where-Object { ([int64](Get-WinForgeJsonValue -Object $_ -Name "productState" -Default 0) -band 0x1000) -ne 0 } |
-            ForEach-Object { [string](Get-WinForgeJsonValue -Object $_ -Name "displayName" -Default "") } |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $_ -notmatch '(?i)^(windows|microsoft) defender' } |
-            Select-Object -Unique
+    $names = @(
+        foreach ($product in $products) {
+            if (([int64](Get-WinForgeJsonValue -Object $product -Name "productState" -Default 0) -band 0x1000) -eq 0) { continue }
+
+            $name = [string](Get-WinForgeJsonValue -Object $product -Name "displayName" -Default "")
+
+            if (-not [string]::IsNullOrWhiteSpace($name) -and $name -notmatch $Exclude) { $name }
+        }
     )
+
+    # A vírgula impede que uma lista vazia vire $null ao sair da função ($null significa "não foi possível ler").
+    return , @($names | Select-Object -Unique)
+}
+
+
+function Get-WinForgeOtherAntivirus {
+    # Os antivírus de outros fabricantes com a proteção ligada (Get-WinForgeSecurityCenterProducts); $null quando a consulta
+    # falha. Com o Defender desligado, é a diferença entre "não foi possível ler" e "PC desprotegido".
+    $names = Get-WinForgeSecurityCenterProducts -ClassName "AntiVirusProduct" -Exclude '(?i)^(windows|microsoft) defender'
+
+    if ($null -eq $names) { return $null }
+
+    return , @($names)
 }
 
 
@@ -68,8 +140,8 @@ function Get-WinForgeAntivirusStatus {
     $computerStatus = $null
 
     try {
-        # Com prazo (Invoke-WinForgeCimCommand): o serviço do Defender travado deixava a tela, o Início e o monitor parados.
-        $computerStatus = @(Invoke-WinForgeCimCommand -Name "Get-MpComputerStatus")[0]
+        # Com prazo (Invoke-WinForgeDefenderQuery): o serviço do Defender travado deixava a tela, o Início e o monitor parados.
+        $computerStatus = @(Invoke-WinForgeDefenderQuery -Name "Get-MpComputerStatus")[0]
     }
     catch {
         $computerStatus = $null
@@ -154,26 +226,14 @@ function Get-WinForgeAntivirusStatus {
 
 
 function Get-WinForgeOtherFirewall {
-    <#
-    Nomes dos firewalls de outros fabricantes registrados na Central de Segurança e ligados (o mesmo bit 0x1000 de
-    productState do antivírus); $null quando a consulta falha. Norton, McAfee, Kaspersky, ESET e outros desligam o
-    firewall do Windows e se registram ali, e a própria Segurança do Windows mostra o PC protegido.
-    #>
-    try {
-        $products = @(Get-CimInstance -Namespace "root\SecurityCenter2" -ClassName "FirewallProduct" -OperationTimeoutSec 15 -ErrorAction Stop)
-    }
-    catch {
-        return $null
-    }
+    # Os firewalls de outros fabricantes ligados (Get-WinForgeSecurityCenterProducts); $null quando a consulta falha.
+    # Norton, McAfee, Kaspersky, ESET e outros desligam o firewall do Windows e se registram ali, e a própria Segurança do
+    # Windows mostra o PC protegido.
+    $names = Get-WinForgeSecurityCenterProducts -ClassName "FirewallProduct" -Exclude '(?i)^(windows|microsoft)( defender)? firewall|firewall do windows|firewall de (windows|microsoft)'
 
-    # A vírgula impede que uma lista vazia vire $null ao sair da função ($null significa "não foi possível ler").
-    return , @(
-        $products |
-            Where-Object { ([int64](Get-WinForgeJsonValue -Object $_ -Name "productState" -Default 0) -band 0x1000) -ne 0 } |
-            ForEach-Object { [string](Get-WinForgeJsonValue -Object $_ -Name "displayName" -Default "") } |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and $_ -notmatch '(?i)^(windows|microsoft)( defender)? firewall|firewall do windows|firewall de (windows|microsoft)' } |
-            Select-Object -Unique
-    )
+    if ($null -eq $names) { return $null }
+
+    return , @($names)
 }
 
 
@@ -285,7 +345,7 @@ function Get-WinForgeFirewallProfileName {
 function Get-WinForgeActiveThreats {
     # Ameaças que o Defender ainda considera ativas. $null quando não foi possível ler.
     try {
-        $threats = @(Invoke-WinForgeCimCommand -Name "Get-MpThreat")
+        $threats = @(Invoke-WinForgeDefenderQuery -Name "Get-MpThreat")
     }
     catch {
         return $null
@@ -347,7 +407,7 @@ function Get-WinForgeSecurityNextStep {
     $open = (Get-WinForgeText 'Abrir a Segurança do Windows')
 
     switch -Regex ($Id) {
-        '^(antivirus|realtime|tamper|threats)'  { return [PSCustomObject]@{ Next = "WindowsSecurityThreats"; Label = $open } }
+        '^(antivirus|realtime|tamper|threats|exclusions)' { return [PSCustomObject]@{ Next = "WindowsSecurityThreats"; Label = $open } }
         '^firewall'                             { return [PSCustomObject]@{ Next = "WindowsSecurityFirewall"; Label = $open } }
         '^smartscreen$'                         { return [PSCustomObject]@{ Next = "WindowsSecurity"; Label = $open } }
         '^signatures'                           { return [PSCustomObject]@{ Next = "security.signatures"; Label = (Get-WinForgeText 'Atualizar as assinaturas') } }
@@ -357,17 +417,6 @@ function Get-WinForgeSecurityNextStep {
     }
 
     return $null
-}
-
-
-function ConvertTo-WinForgeHeadline {
-    # A primeira letra em maiúscula, para um texto curto virar o título da faixa ("antivírus desligado" -> "Antivírus desligado").
-    param ([AllowEmptyString()][string]$Text)
-
-    $value = ([string]$Text).Trim()
-    if ($value.Length -eq 0) { return "" }
-
-    return $value.Substring(0, 1).ToUpperInvariant() + $value.Substring(1)
 }
 
 
@@ -1070,7 +1119,7 @@ function Get-WinForgeDetectionIds {
     foi possível ler.
     #>
     try {
-        $all = @(Invoke-WinForgeCimCommand -Name "Get-MpThreatDetection")
+        $all = @(Invoke-WinForgeDefenderQuery -Name "Get-MpThreatDetection")
     }
     catch {
         return $null
@@ -1101,7 +1150,7 @@ function Get-WinForgeScanDetections {
     )
 
     try {
-        $detections = @(Invoke-WinForgeCimCommand -Name "Get-MpThreatDetection")
+        $detections = @(Invoke-WinForgeDefenderQuery -Name "Get-MpThreatDetection")
     }
     catch {
         return $null
@@ -1127,7 +1176,7 @@ function Get-WinForgeScanDetections {
     $threatsRead = $false
 
     try {
-        foreach ($threat in @(Invoke-WinForgeCimCommand -Name "Get-MpThreat")) {
+        foreach ($threat in @(Invoke-WinForgeDefenderQuery -Name "Get-MpThreat")) {
             $id = [string](Get-WinForgeJsonValue -Object $threat -Name "ThreatID" -Default "")
             $name = [string](Get-WinForgeJsonValue -Object $threat -Name "ThreatName" -Default "")
             if ($id -and $name) { $names[$id] = $name }
@@ -1421,7 +1470,7 @@ function Get-WinForgeDefenderPreference {
     param ([Parameter(Mandatory)][string]$Name)
 
     try {
-        return (Get-WinForgeJsonValue -Object (@(Invoke-WinForgeCimCommand -Name "Get-MpPreference")[0]) -Name $Name -Default $null)
+        return (Get-WinForgeJsonValue -Object (@(Invoke-WinForgeDefenderQuery -Name "Get-MpPreference")[0]) -Name $Name -Default $null)
     }
     catch {
         return $null
@@ -1459,18 +1508,46 @@ function Test-WinForgeNetworkScanSkipped {
 }
 
 
+function Test-WinForgePathStrictlyInside {
+    # Se um caminho do Windows fica dentro de uma pasta (pelo texto, sem diferenciar maiúsculas), sem ".." que o leve para
+    # fora dela: "C:\ProgramData\X\4.18" está em "C:\ProgramData\X"; "C:\ProgramData\X\..\Y", não.
+    param (
+        [AllowEmptyString()][string]$Path,
+        [AllowEmptyString()][string]$Folder
+    )
+
+    $inner = ([string]$Path).Trim().Replace("/", "\").TrimEnd("\")
+    $outer = ([string]$Folder).Trim().Replace("/", "\").TrimEnd("\")
+
+    if (-not $inner -or -not $outer) { return $false }
+    if ($inner -match '(^|\\)\.\.?(\\|$)') { return $false }
+
+    return $inner.StartsWith("$outer\", [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+
 function Get-WinForgeMpCmdRunPath {
-    # O MpCmdRun.exe do Defender: a pasta de plataforma mais nova (Windows atual) ou a antiga, em Arquivos de Programas.
+    <#
+    O MpCmdRun.exe do Windows Defender, que o Parar roda como Administrador para cancelar a verificação. Só de pastas que
+    só o Windows grava: a da plataforma em uso, que o próprio Defender anota no registro (InstallLocation), se ela fica na
+    pasta das plataformas; a mais nova das pastas de plataforma (ProgramData\Microsoft\Windows Defender\Platform); e a
+    clássica (Program Files\Windows Defender). As duas raízes vêm da unidade do Windows (Get-WinForgeProgramDataFolder e
+    Get-WinForgeSystemDrive), e não das variáveis ProgramData e ProgramFiles: uma variável da conta (HKCU\Environment, que
+    qualquer programa da conta grava) troca as duas também no WinForge elevado, e o Parar rodaria como Administrador um
+    MpCmdRun.exe posto numa pasta da conta.
+    #>
+    $platform = "$(Get-WinForgeProgramDataFolder)\Microsoft\Windows Defender\Platform"
     $candidates = @()
 
-    try {
-        $platform = Join-Path $env:ProgramData "Microsoft\Windows Defender\Platform"
+    $installed = ([string](Get-WinForgeRegistryValueOrNull -Path "HKLM:\SOFTWARE\Microsoft\Windows Defender" -Name "InstallLocation")).Trim().TrimEnd("\")
+    if (Test-WinForgePathStrictlyInside -Path $installed -Folder $platform) { $candidates += "$installed\MpCmdRun.exe" }
 
+    try {
         if (Test-Path -LiteralPath $platform -PathType Container) {
             $candidates += @(
                 Get-ChildItem -LiteralPath $platform -Directory -ErrorAction Stop |
                     Sort-Object { try { [version]($_.Name -replace '[^0-9.].*$', '') } catch { [version]"0.0" } } -Descending |
-                    ForEach-Object { Join-Path $_.FullName "MpCmdRun.exe" }
+                    ForEach-Object { "$platform\$($_.Name)\MpCmdRun.exe" }
             )
         }
     }
@@ -1478,7 +1555,7 @@ function Get-WinForgeMpCmdRunPath {
         # Sem a pasta de plataforma, vale o caminho clássico.
     }
 
-    $candidates += (Join-Path $env:ProgramFiles "Windows Defender\MpCmdRun.exe")
+    $candidates += "$(Get-WinForgeSystemDrive)\Program Files\Windows Defender\MpCmdRun.exe"
 
     foreach ($candidate in $candidates) {
         if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
@@ -1545,7 +1622,7 @@ function Get-WinForgeScanFinish {
         $status = $null
 
         try {
-            $status = @(Invoke-WinForgeCimCommand -Name "Get-MpComputerStatus")[0]
+            $status = @(Invoke-WinForgeDefenderQuery -Name "Get-MpComputerStatus")[0]
         }
         catch {
             $status = $null
@@ -1718,36 +1795,52 @@ function Get-WinForgeScanOutcome {
 }
 
 
-function Test-WinForgeScanPath {
+function Get-WinForgeScanPathProblem {
     <#
-    Confere o caminho da verificação de uma pasta antes de qualquer trabalho: $null quando ele serve; senão, escreve o
-    motivo e devolve o resultado de falha. Um caminho sem a unidade ("Fotos", ".\Downloads", "\Fotos", "C:") seria
-    procurado a partir da pasta do WinForge (ou da unidade atual), e não onde a pessoa pensou: pede o caminho completo,
-    com a unidade ou de rede.
+    O que impede a verificação de um caminho, ou $null quando ele serve: Kind (Incomplete ou Missing), Message (a frase
+    da tela) e Note (o aviso da unidade que não aparece, ou ""). Um caminho sem a unidade ("Fotos", ".\Downloads",
+    "\Fotos", "C:") seria procurado a partir da pasta do WinForge (ou da unidade atual), e não onde a pessoa pensou: pede o
+    caminho completo, com a unidade ou de rede.
     #>
     param ([AllowEmptyString()][string]$Path)
 
     $complete = ($Path -match '^[A-Za-z]:[\\/]' -or $Path -match '^[\\/]{2}[^\\/]' -or ([System.IO.Path]::DirectorySeparatorChar -eq '/' -and $Path.StartsWith('/')))
 
     if (-not $complete) {
-        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Informe o caminho completo, com a unidade (por exemplo, D:\Fotos): {0}' "$Path")
-        return (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'caminho incompleto'))
+        return [PSCustomObject]@{ Kind = "Incomplete"; Message = (Get-WinForgeText 'Informe o caminho completo, com a unidade (por exemplo, D:\Fotos): {0}' "$Path"); Note = "" }
     }
 
     if (-not (Test-Path -LiteralPath $Path)) {
-        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Pasta ou arquivo não encontrado: {0}' "$Path")
-        $result = New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'caminho não encontrado')
-        $note = Get-WinForgeMissingDriveNote -Path $Path
-
-        if ($note) {
-            Write-WinForgeStatus -Type Info -Message $note
-            [void](Set-WinForgeResultView -Result $result -Headline (Get-WinForgeText 'Pasta ou arquivo não encontrado') -Note $note -Tone Bad)
-        }
-
-        return $result
+        return [PSCustomObject]@{ Kind = "Missing"; Message = (Get-WinForgeText 'Pasta ou arquivo não encontrado: {0}' "$Path"); Note = (Get-WinForgeMissingDriveNote -Path $Path) }
     }
 
     return $null
+}
+
+
+function Test-WinForgeScanPath {
+    # Confere o caminho da verificação de uma pasta antes de qualquer trabalho (Get-WinForgeScanPathProblem): $null quando
+    # ele serve; senão, escreve o motivo e devolve o resultado de falha.
+    param ([AllowEmptyString()][string]$Path)
+
+    $problem = Get-WinForgeScanPathProblem -Path $Path
+
+    if ($null -eq $problem) { return $null }
+
+    Write-WinForgeStatus -Type Error -Message $problem.Message
+
+    if ($problem.Kind -eq "Incomplete") {
+        return (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'caminho incompleto'))
+    }
+
+    $result = New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'caminho não encontrado')
+
+    if ($problem.Note) {
+        Write-WinForgeStatus -Type Info -Message $problem.Note
+        [void](Set-WinForgeResultView -Result $result -Headline (Get-WinForgeText 'Pasta ou arquivo não encontrado') -Note $problem.Note -Tone Bad)
+    }
+
+    return $result
 }
 
 
@@ -1891,6 +1984,38 @@ function Invoke-WinForgeDefenderScan {
 }
 
 
+function Invoke-WinForgeUpdatedScan {
+    <#
+    Atualiza o antivírus e faz a verificação, o que o Verificar vírus, a verificação completa e a de uma pasta fazem depois
+    de conferir o Defender (Ready, de Test-WinForgeDefenderReady): o resultado das duas junto
+    (Join-WinForgeSecurityCheckResult) e, fora do Otimizar (-Embedded), a oferta de reiniciar quando o Defender só espera
+    isso (Request-WinForgeScanRestart).
+    #>
+    param (
+        [Parameter(Mandatory)]
+        [ValidateSet("Quick", "Full", "Custom")]
+        [string]$Type,
+
+        [string]$Path = "",
+
+        [Parameter(Mandatory)]
+        $Ready,
+
+        [switch]$Embedded,
+
+        [switch]$SkipIntro
+    )
+
+    $update = Invoke-WinForgeSignatureUpdate -AssumeReady -Current $Ready.Antivirus
+    $scan = Invoke-WinForgeDefenderScan -Type $Type -Path $Path -AssumeReady -Current $Ready.Antivirus -SkipIntro:$SkipIntro
+    $result = Join-WinForgeSecurityCheckResult -Update $update -Scan $scan
+
+    if (-not $Embedded) { Request-WinForgeScanRestart -Result $result }
+
+    return $result
+}
+
+
 function Request-WinForgeScanRestart {
     <#
     Depois de uma verificação em que o Windows Defender só espera reiniciar o PC para terminar a limpeza (Data.RestartNeeded,
@@ -1974,10 +2099,7 @@ function Start-WinForgeFullScan {
             else {
                 # Horas de verificação com as assinaturas de dias atrás deixariam passar o que surgiu nesse meio-tempo: o
                 # antivírus é atualizado antes, como no Verificar vírus (o Start-MpScan não atualiza nada antes de começar).
-                $update = Invoke-WinForgeSignatureUpdate -AssumeReady -Current $ready.Antivirus
-                $scan = Invoke-WinForgeDefenderScan -Type Full -AssumeReady -Current $ready.Antivirus -SkipIntro
-                $result = Join-WinForgeSecurityCheckResult -Update $update -Scan $scan
-                if (-not $Embedded) { Request-WinForgeScanRestart -Result $result }
+                $result = Invoke-WinForgeUpdatedScan -Type Full -Ready $ready -Embedded:$Embedded -SkipIntro
             }
         }
     }
@@ -2047,14 +2169,27 @@ function Get-WinForgeRemovableDrives {
 
 
 function Select-WinForgeScanTarget {
-    # Pergunta o que verificar: as pastas mais comuns e os pendrives conectados em botões, ou um caminho digitado. Devolve
-    # o caminho, ou "" quando a pessoa cancela.
+    <#
+    Pergunta o que verificar: as pastas mais comuns e os pendrives conectados em botões, ou um caminho digitado. Devolve
+    o caminho, ou "" quando a pessoa cancela.
+    Elevado pela conta de outro Administrador (o caso de toda conta padrão: verificar pede Administrador), Downloads e a
+    Área de Trabalho são as de quem está usando o PC (Get-WinForgeInteractiveUserFolder), e não as da conta do WinForge,
+    que seriam de outra pessoa; sem conseguir lê-las, os dois botões não aparecem.
+    Um caminho digitado que não serve (sem a unidade, ou que não existe) é perguntado de novo, até três vezes, como a pasta
+    da chave do BitLocker; na terceira, a verificação diz o motivo (Test-WinForgeScanPath).
+    #>
     $options = @()
     $downloads = ""
     $desktop = ""
 
-    try { $downloads = [string](Get-WinForgeDownloadsPath) } catch { $downloads = "" }
-    try { $desktop = [string][Environment]::GetFolderPath("Desktop") } catch { $desktop = "" }
+    if (Test-WinForgeUserContextMismatch) {
+        $downloads = [string](Get-WinForgeInteractiveUserFolder -Name Downloads)
+        $desktop = [string](Get-WinForgeInteractiveUserFolder -Name Desktop)
+    }
+    else {
+        try { $downloads = [string](Get-WinForgeDownloadsPath) } catch { $downloads = "" }
+        try { $desktop = [string][Environment]::GetFolderPath("Desktop") } catch { $desktop = "" }
+    }
 
     if ($downloads -and (Test-Path -LiteralPath $downloads -PathType Container)) {
         $options += @{ Key = "D"; Label = (Get-WinForgeText 'Downloads'); Description = $downloads; Accent = $true }
@@ -2084,7 +2219,21 @@ function Select-WinForgeScanTarget {
     switch ($choice) {
         "D" { return $downloads }
         "A" { return $desktop }
-        "O" { return (ConvertTo-WinForgeScanPath -Text (Read-WinForgeText -Message (Get-WinForgeText 'Cole o caminho da pasta ou do arquivo (ENTER cancela)'))) }
+        "O" {
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+                $typed = ConvertTo-WinForgeScanPath -Text (Read-WinForgeText -Message (Get-WinForgeText 'Cole o caminho da pasta ou do arquivo (ENTER cancela)'))
+                if (-not $typed) { return "" }
+
+                $problem = Get-WinForgeScanPathProblem -Path $typed
+                if ($null -eq $problem -or $attempt -eq 3) { return $typed }
+
+                # O motivo fica junto da pergunta seguinte (na janela, dentro do cartão dela).
+                Write-WinForgeStatus -Type Warning -Message $problem.Message
+                if ($problem.Note) { Write-WinForgeStatus -Type Info -Message $problem.Note }
+            }
+
+            return ""
+        }
         default { return "" }
     }
 }
@@ -2121,10 +2270,7 @@ function Start-WinForgeFolderScan {
             }
             else {
                 # Quem verifica um arquivo baixado agora quer as assinaturas de hoje: o antivírus é atualizado antes.
-                $update = Invoke-WinForgeSignatureUpdate -AssumeReady -Current $ready.Antivirus
-                $scan = Invoke-WinForgeDefenderScan -Type Custom -Path $path -AssumeReady -Current $ready.Antivirus
-                $result = Join-WinForgeSecurityCheckResult -Update $update -Scan $scan
-                if (-not $Embedded) { Request-WinForgeScanRestart -Result $result }
+                $result = Invoke-WinForgeUpdatedScan -Type Custom -Path $path -Ready $ready -Embedded:$Embedded
             }
         }
     }
@@ -2221,12 +2367,8 @@ function Invoke-WinForgeSecurityCheck {
             $result = $ready.Result
         }
         else {
-            $update = Invoke-WinForgeSignatureUpdate -AssumeReady -Current $ready.Antivirus
-            $scan = Invoke-WinForgeDefenderScan -Type Quick -AssumeReady -Current $ready.Antivirus
-            $result = Join-WinForgeSecurityCheckResult -Update $update -Scan $scan
-
-            # No Otimizar, a pergunta não aparece no meio (ele tem o próprio fim).
-            if (-not $Embedded) { Request-WinForgeScanRestart -Result $result }
+            # No Otimizar, a pergunta de reiniciar não aparece no meio (ele tem o próprio fim).
+            $result = Invoke-WinForgeUpdatedScan -Type Quick -Ready $ready -Embedded:$Embedded
         }
     }
     catch {
@@ -2275,17 +2417,17 @@ function Get-WinForgeSmb1State {
     recurso do Windows está ligado (ou liga no próximo reinício), "Off" quando está desligado ou nem existe neste
     Windows, e $null quando não foi possível ler (a consulta pede Administrador). É o recurso de "Ativar ou desativar
     recursos do Windows" (SMB1Protocol), o caminho que a Microsoft indica para conferir o SMB 1.0 no Windows 10 e 11.
+    A consulta do DISM não tem prazo, e com o serviço de componentes do Windows ocupado (instalando uma atualização) ou com
+    defeito ela parava a auditoria, o relatório e o -Action Check: ela roda num runspace à parte, com o prazo das outras
+    leituras do Windows, e sem resposta nele o ponto fica sem leitura.
     #>
-    try {
-        $feature = @(Get-WindowsOptionalFeature -Online -FeatureName "SMB1Protocol" -ErrorAction Stop) | Select-Object -First 1
-    }
-    catch {
-        return $null
-    }
+    $run = Invoke-WinForgeInBackground -ScriptBlock $script:WinForgeSmb1Read -TimeoutSeconds $script:WinForgeSmb1TimeoutSeconds
 
-    if ($null -eq $feature) { return "Off" }
+    if (-not [bool]$run.Completed) { return $null }
 
-    return $(if ([string](Get-WinForgeJsonValue -Object $feature -Name "State" -Default "") -in @("Enabled", "EnablePending")) { "On" } else { "Off" })
+    $state = [string](@($run.Output) | Select-Object -Last 1)
+
+    return $(if ($state -in @("Enabled", "EnablePending")) { "On" } else { "Off" })
 }
 
 
@@ -2298,8 +2440,8 @@ function Get-WinForgeBitLockerState {
     Administrador, edição sem BitLocker...). Os estados vêm pelos nomes do módulo BitLocker.
     #>
     try {
-        $drive = if ([string]::IsNullOrWhiteSpace($env:SystemDrive)) { "C:" } else { $env:SystemDrive }
-        $volume = Get-BitLockerVolume -MountPoint $drive -ErrorAction Stop
+        # A unidade que o Windows informa, e não a variável SystemDrive, que uma variável da conta troca.
+        $volume = Get-BitLockerVolume -MountPoint (Get-WinForgeSystemDrive) -ErrorAction Stop
         $protection = [string](Get-WinForgeJsonValue -Object $volume -Name "ProtectionStatus" -Default "")
         $volumeStatus = [string](Get-WinForgeJsonValue -Object $volume -Name "VolumeStatus" -Default "")
         $protectors = @(Get-WinForgeJsonValue -Object $volume -Name "KeyProtector" -Default @() | Where-Object { $null -ne $_ })
@@ -2324,6 +2466,123 @@ function Get-WinForgeBitLockerState {
     }
 
     return $null
+}
+
+
+# O que a Microsoft manda não excluir do Windows Defender ("Exclusions to avoid in Microsoft Defender Antivirus"): os tipos de
+# arquivo que um ataque usa e os processos que um ataque usa para rodar o que quiser. As pastas estão em
+# Test-WinForgeRiskyExclusionPath.
+$script:WinForgeRiskyExclusionExtensions = @(
+    "7z", "bat", "bin", "cab", "cmd", "com", "cpl", "dll", "exe", "fla", "gif", "gz", "hta", "inf", "jar", "java", "job", "jpeg",
+    "jpg", "js", "ko", "msi", "ocx", "png", "ps1", "py", "rar", "reg", "scr", "sys", "tar", "tmp", "url", "vbe", "vbs", "wsf", "zip"
+)
+$script:WinForgeRiskyExclusionProcesses = @(
+    "acrord32.exe", "addinprocess.exe", "addinprocess32.exe", "addinutil.exe", "bash.exe", "bginfo.exe", "bitsadmin.exe", "cdb.exe",
+    "cmd.exe", "cscript.exe", "csi.exe", "dbghost.exe", "dbgsvc.exe", "dnx.exe", "dotnet.exe", "excel.exe", "fsi.exe", "fsianycpu.exe",
+    "iexplore.exe", "java.exe", "kd.exe", "lxssmanager.dll", "msbuild.exe", "mshta.exe", "ntkd.exe", "ntsd.exe", "outlook.exe",
+    "powerpnt.exe", "powershell.exe", "psexec.exe", "rcsi.exe", "schtasks.exe", "svchost.exe", "system.management.automation.dll",
+    "windbg.exe", "winword.exe", "wmic.exe", "wscript.exe", "wuauclt.exe"
+)
+
+
+function Get-WinForgeDefenderExclusions {
+    <#
+    As exclusões do Windows Defender (Get-MpPreference): Paths (pastas e arquivos), Extensions e Processes. Read diz se deu
+    para ler: sem Administrador, o Defender põe "N/A: Must be an administrator to view exclusions" no lugar delas, e uma
+    política da empresa pode escondê-las até dos Administradores. $null sem resposta do Defender.
+    #>
+    try {
+        $preference = @(Invoke-WinForgeDefenderQuery -Name "Get-MpPreference")[0]
+    }
+    catch {
+        return $null
+    }
+
+    if ($null -eq $preference) { return $null }
+
+    $read = $true
+    $lists = @{}
+
+    foreach ($name in @("ExclusionPath", "ExclusionExtension", "ExclusionProcess")) {
+        $values = @(Get-WinForgeJsonValue -Object $preference -Name $name -Default @() | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { ([string]$_).Trim() })
+
+        if (@($values | Where-Object { $_ -match '^N/A\b' }).Count -gt 0) {
+            $read = $false
+            $values = @()
+        }
+
+        $lists[$name] = @($values)
+    }
+
+    return [PSCustomObject]@{ Read = $read; Paths = $lists["ExclusionPath"]; Extensions = $lists["ExclusionExtension"]; Processes = $lists["ExclusionProcess"] }
+}
+
+
+function Test-WinForgeRiskyExclusionPath {
+    <#
+    Se uma pasta excluída do Defender é uma das que a Microsoft manda não excluir: o disco inteiro (Drive, o pior: o
+    antivírus deixa de olhar o disco), as pastas inteiras do Windows, dos programas e das contas, as pastas temporárias
+    (C:\Temp, a do Windows e a de cada conta), Prefetch, a fila de impressão (Spool), CatRoot2 e a pasta do Java. As
+    variáveis mais comuns (%SystemDrive%, %windir%, %ProgramFiles%...) valem pelo que são. Devolve "", "Drive" ou "Folder".
+    #>
+    param ([AllowEmptyString()][string]$Path)
+
+    $value = ([string]$Path).Trim().Trim('"').Replace("/", "\")
+    $value = [regex]::Replace($value, '(?i)%(systemdrive)%', 'C:')
+    $value = [regex]::Replace($value, '(?i)%(windir|systemroot)%', 'C:\Windows')
+    $value = [regex]::Replace($value, '(?i)%programfiles\(x86\)%', 'C:\Program Files (x86)')
+    $value = [regex]::Replace($value, '(?i)%programfiles%', 'C:\Program Files')
+    $value = [regex]::Replace($value, '(?i)%programdata%', 'C:\ProgramData')
+    $value = [regex]::Replace($value, '(?i)%(temp|tmp)%', 'C:\Users\*\AppData\Local\Temp')
+    $value = [regex]::Replace($value, '(?i)%(userprofile)%', 'C:\Users\*')
+    $value = [regex]::Replace($value, '(?i)%(localappdata)%', 'C:\Users\*\AppData\Local')
+    $value = ($value -replace '(\\\*|\\)+$', '').Trim()
+
+    if ($value -match '^[A-Za-z]:\*?$' -or $value -eq "*") { return "Drive" }
+
+    $folders = @(
+        '^[A-Za-z]:\\(Windows|Windows\\System32|Program Files|Program Files \(x86\)|ProgramData|Users|Users\\\*|Temp)$',
+        '^[A-Za-z]:\\Windows\\(Temp|Prefetch)$',
+        '^[A-Za-z]:\\Windows\\System32\\(Spool|CatRoot2)$',
+        '^[A-Za-z]:\\Program Files( \(x86\))?\\Java$',
+        '\\AppData\\(Local|LocalLow)\\Temp$'
+    )
+
+    foreach ($pattern in $folders) {
+        if ($value -match "(?i)$pattern") { return "Folder" }
+    }
+
+    return ""
+}
+
+
+function Get-WinForgeRiskyExclusions {
+    <#
+    As exclusões do Defender (Get-WinForgeDefenderExclusions) que a Microsoft manda não usar, como estão escritas, e Drive,
+    se alguma tira o disco inteiro do antivírus. Os tipos de arquivo valem com ou sem o ponto e o asterisco (".exe", "exe",
+    "*.exe"); os processos, pelo nome do arquivo, com ou sem a pasta.
+    #>
+    param ([Parameter(Mandatory)]$Exclusions)
+
+    $risky = New-Object System.Collections.Generic.List[string]
+    $drive = $false
+
+    foreach ($path in @($Exclusions.Paths)) {
+        $kind = Test-WinForgeRiskyExclusionPath -Path ([string]$path)
+        if ($kind) { $risky.Add([string]$path) }
+        if ($kind -eq "Drive") { $drive = $true }
+    }
+
+    foreach ($extension in @($Exclusions.Extensions)) {
+        if (([string]$extension).Trim().TrimStart('*').TrimStart('.').ToLowerInvariant() -in $script:WinForgeRiskyExclusionExtensions) { $risky.Add([string]$extension) }
+    }
+
+    foreach ($process in @($Exclusions.Processes)) {
+        $leaf = @(([string]$process).Trim().Trim('"') -split '[\\/]' | Where-Object { $_ }) | Select-Object -Last 1
+        if (([string]$leaf).ToLowerInvariant() -in $script:WinForgeRiskyExclusionProcesses) { $risky.Add([string]$process) }
+    }
+
+    return [PSCustomObject]@{ Items = @($risky.ToArray()); Drive = $drive }
 }
 
 
@@ -2391,9 +2650,12 @@ function Get-WinForgeSecurityAuditFacts {
     $storedPassword = Get-WinForgeRegistryValueOrNull -Path $winlogon -Name "DefaultPassword"
     $currentVersion = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion"
     $guest = Get-WinForgeGuestAccount
+    $antivirus = Get-WinForgeAntivirusStatus
 
     return [PSCustomObject]@{
-        Antivirus        = Get-WinForgeAntivirusStatus
+        Antivirus        = $antivirus
+        # As exclusões só importam com o Defender protegendo o PC: com outro antivírus, quem decide é ele.
+        Exclusions       = $(if ([string]$antivirus.Mode -eq "Active") { Get-WinForgeDefenderExclusions } else { $null })
         Firewall         = Get-WinForgeFirewallStatus
         Threats          = Get-WinForgeActiveThreats
         Updates          = $Updates
@@ -2633,6 +2895,41 @@ function Get-WinForgeSecurityAuditChecks {
         }
     }
 
+    # Exclusões do antivírus: só com o Defender protegendo (com outro antivírus, as dele não contam), e só quando foram
+    # lidas (os fatos montados à mão por outra parte do WinForge podem não trazê-las). Uma exclusão arriscada deixa o
+    # antivírus sem olhar onde os ataques agem (é um passo comum deles); o disco inteiro excluído é como ele desligado.
+    if ($antivirus.Mode -eq "Active" -and $null -ne $Facts.PSObject.Properties["Exclusions"]) {
+        $exclusionsTitle = (Get-WinForgeText 'Exclusões do antivírus')
+        $exclusions = $Facts.Exclusions
+
+        if ($null -eq $exclusions -or -not [bool](Get-WinForgeJsonValue -Object $exclusions -Name "Read" -Default $false)) {
+            $checks += New-WinForgeAuditCheck -Id "exclusions" -Title $exclusionsTitle -Status Unknown -Weight 10 -Detail $(
+                if ($needsAdmin) { $adminText }
+                elseif ($null -ne $exclusions) { (Get-WinForgeText 'Escondidas por uma política') }
+                else { (Get-WinForgeText 'Não foi possível ler') }
+            )
+        }
+        else {
+            $risky = Get-WinForgeRiskyExclusions -Exclusions $exclusions
+            $total = @($exclusions.Paths).Count + @($exclusions.Extensions).Count + @($exclusions.Processes).Count
+
+            if (@($risky.Items).Count -gt 0) {
+                $shown = @($risky.Items | Select-Object -First 3)
+                $more = @($risky.Items).Count - $shown.Count
+                $list = (Join-WinForgeList -Items $shown) + $(if ($more -gt 0) { (Get-WinForgeText ' e mais {0}' "$more") } else { "" })
+
+                $checks += New-WinForgeAuditCheck -Id "exclusions" -Title $exclusionsTitle -Status Bad -Weight 10 -Critical:([bool]$risky.Drive) -Detail (Get-WinForgeText 'Arriscadas: {0}' "$list") `
+                    -Advice (Get-WinForgeText 'Revise em Segurança do Windows > Proteção contra vírus e ameaças > Exclusões e tire as que você não reconhece: o antivírus não examina o que está excluído')
+            }
+            elseif ($total -gt 0) {
+                $checks += New-WinForgeAuditCheck -Id "exclusions" -Title $exclusionsTitle -Status Ok -Weight 10 -Detail (Get-WinForgeText '{0}, nenhuma arriscada' "$(Format-WinForgeCount -Count $total -One (Get-WinForgeText 'exclusão') -Many (Get-WinForgeText 'exclusões'))")
+            }
+            else {
+                $checks += New-WinForgeAuditCheck -Id "exclusions" -Title $exclusionsTitle -Status Ok -Weight 10 -Detail (Get-WinForgeText 'Nenhuma')
+            }
+        }
+    }
+
     # Firewall
     if ($null -eq $Facts.Firewall) {
         $checks += New-WinForgeAuditCheck -Id "firewall" -Title (Get-WinForgeText 'Firewall') -Status Unknown -Weight 20 -Detail (Get-WinForgeText 'Não foi possível ler')
@@ -2851,8 +3148,8 @@ function Get-WinForgeSecurityGrade {
     "Antivirus"), mesmo com o resto lido: sem saber se há um antivírus ativo, nenhuma nota diz se o PC está protegido.
     Unverified diz quantos pontos com peso ficaram de fora; Verified e Total, quantos pontos com peso existem e quantos
     foram lidos. Dois tetos evitam uma nota alta com um problema real: qualquer ponto em Bad deixa a nota em no máximo 89
-    (fora de Ótima), e um problema grave (Critical + Bad: antivírus, tempo real, ameaças, firewall público ou UAC) em no
-    máximo 74 (fora do verde), como um ponto grave no Início. Cap é o teto aplicado (74, 89 ou nulo) e Capped diz se ele
+    (fora de Ótima), e um problema grave (Critical + Bad: antivírus, tempo real, ameaças, um disco inteiro excluído do
+    antivírus, firewall público ou UAC) em no máximo 74 (fora do verde), como um ponto grave no Início. Cap é o teto aplicado (74, 89 ou nulo) e Capped diz se ele
     baixou a nota.
     #>
     param (
@@ -3119,20 +3416,25 @@ function Show-WinForgeSecurityAudit {
 function Get-WinForgeBitLockerVolumes {
     <#
     Os discos com BitLocker (criptografados, criptografando ou preparados): MountPoint (C:), System (o disco do Windows),
-    State (On, Suspended, Encrypting ou Pending, como em Get-WinForgeBitLockerState) e Keys, as chaves de recuperação (Id,
-    sem chaves; Password, os 48 números). Pede Administrador; lança erro quando o Windows não responde. As chaves nunca
-    vão para a tela nem para o log por aqui.
+    State (On, Suspended, Encrypting ou Pending, como em Get-WinForgeBitLockerState, ou Locked) e Keys, as chaves de
+    recuperação (Id, sem chaves; Password, os 48 números). Pede Administrador; lança erro quando o Windows não responde.
+    As chaves nunca vão para a tela nem para o log por aqui.
+    Locked é um disco de dados trancado (um pendrive ou um segundo disco com BitLocker que ainda pede a senha): o Windows
+    não diz a proteção nem o estado dele ("Unknown"), e as chaves de proteção dele ainda aparecem; sem olhar o LockStatus,
+    ele passava por um disco "com a proteção suspensa".
     #>
     $found = @()
 
     foreach ($volume in @(Get-BitLockerVolume -ErrorAction Stop)) {
         $status = [string](Get-WinForgeJsonValue -Object $volume -Name "VolumeStatus" -Default "")
         $protection = [string](Get-WinForgeJsonValue -Object $volume -Name "ProtectionStatus" -Default "")
+        $locked = ([string](Get-WinForgeJsonValue -Object $volume -Name "LockStatus" -Default "") -in @("Locked", "1"))
         $protectors = @(Get-WinForgeJsonValue -Object $volume -Name "KeyProtector" -Default @() | Where-Object { $null -ne $_ })
 
-        if ($status -in @("FullyDecrypted", "DecryptionInProgress", "DecryptionSuspended") -and $protection -notin @("On", "1")) { continue }
+        if (-not $locked -and $status -in @("FullyDecrypted", "DecryptionInProgress", "DecryptionSuspended") -and $protection -notin @("On", "1")) { continue }
 
-        $state = $(if ($protection -in @("On", "1")) { "On" }
+        $state = $(if ($locked) { "Locked" }
+            elseif ($protection -in @("On", "1")) { "On" }
             elseif ($status -in @("EncryptionInProgress", "EncryptionSuspended")) { "Encrypting" }
             elseif ($protectors.Count -gt 0) { "Suspended" }
             else { "Pending" })
@@ -3169,25 +3471,52 @@ function Get-WinForgeBitLockerStateText {
         "On" { return (Get-WinForgeText 'protegido') }
         "Suspended" { return (Get-WinForgeText 'criptografado, com a proteção suspensa') }
         "Encrypting" { return (Get-WinForgeText 'criptografando') }
+        "Locked" { return (Get-WinForgeText 'trancado') }
         default { return (Get-WinForgeText 'preparado, esperando ativação') }
     }
 }
 
 
+function Get-WinForgeKeyFileComputerName {
+    <#
+    O nome do PC no nome e no texto do arquivo da chave: o que o Windows registra (Environment.MachineName, o mesmo do
+    Backup antes de formatar), e não a variável COMPUTERNAME, que uma variável da conta troca também no WinForge elevado
+    (um nome com "\..\" levaria o arquivo, gravado como Administrador, para fora da pasta escolhida). Só com letras que um
+    nome de arquivo aceita; sem nome, "PC". -Name é para os testes darem um nome qualquer.
+    #>
+    param ([string]$Name = "")
+
+    $value = $Name
+
+    if ([string]::IsNullOrEmpty($value)) {
+        try { $value = [string][Environment]::MachineName } catch { $value = "" }
+    }
+
+    $value = ($value -replace '[\\/:*?"<>|\x00-\x1f]', '_').Trim().Trim('.').Trim()
+
+    return $(if ($value) { $value } else { "PC" })
+}
+
+
 function Save-WinForgeBitLockerKeyFile {
-    # Grava as chaves num arquivo de texto, com o que fazer com ele. Devolve o caminho. A chave não passa pela tela.
+    <#
+    Grava as chaves num arquivo de texto novo, com o que fazer com ele. Devolve o caminho. A chave não passa pela tela.
+    O arquivo é sempre novo (FileMode.CreateNew): uma cópia de antes, do mesmo dia, continua lá, e esta ganha " (2)" no
+    nome; nada que já estava na pasta é sobrescrito como Administrador.
+    #>
     param (
         [Parameter(Mandatory)][object[]]$Volumes,
         [Parameter(Mandatory)][string]$Folder
     )
 
+    $computer = Get-WinForgeKeyFileComputerName
     $stamp = (Get-Date).ToString("yyyy-MM-dd", [System.Globalization.CultureInfo]::InvariantCulture)
-    $name = (Get-WinForgeText 'Chave de recuperação BitLocker - {0} - {1}.txt' "$env:COMPUTERNAME" "$stamp")
-    $path = Join-Path $Folder $name
+    $name = (Get-WinForgeText 'Chave de recuperação BitLocker - {0} - {1}.txt' "$computer" "$stamp")
+    $stem = [System.IO.Path]::GetFileNameWithoutExtension($name)
     $lines = New-Object System.Collections.Generic.List[string]
 
     $lines.Add((Get-WinForgeText 'Chave de recuperação do BitLocker'))
-    $lines.Add((Get-WinForgeText 'PC: {0}' "$env:COMPUTERNAME"))
+    $lines.Add((Get-WinForgeText 'PC: {0}' "$computer"))
     $lines.Add((Get-WinForgeText 'Guardada pelo WinForge em {0}.' "$(Format-WinForgeDateTime -When (Get-Date))"))
     $lines.Add("")
 
@@ -3203,9 +3532,34 @@ function Save-WinForgeBitLockerKeyFile {
     $lines.Add((Get-WinForgeText 'Se o PC pedir a chave de recuperação, confira se a identificação na tela começa como a daqui e digite a chave de 48 números.'))
     $lines.Add((Get-WinForgeText 'Guarde este arquivo fora do PC (num pendrive, impresso ou num e-mail para você): quem tiver esta chave consegue abrir o disco.'))
 
-    [System.IO.File]::WriteAllText($path, ($lines -join "`r`n") + "`r`n", (New-Object System.Text.UTF8Encoding $true))
+    $encoding = New-Object System.Text.UTF8Encoding $true
+    $bytes = [byte[]]@($encoding.GetPreamble()) + [byte[]]@($encoding.GetBytes(($lines -join "`r`n") + "`r`n"))
 
-    return $path
+    for ($copy = 1; $copy -le 50; $copy++) {
+        $path = Join-Path $Folder $(if ($copy -eq 1) { $name } else { "$stem ($copy).txt" })
+
+        if (Test-Path -LiteralPath $path) { continue }
+
+        try {
+            $stream = [System.IO.File]::Open($path, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+        }
+        catch [System.IO.IOException] {
+            # Outro programa criou o mesmo nome entre a conferência e a gravação: vai para o próximo.
+            if (Test-Path -LiteralPath $path) { continue }
+            throw
+        }
+
+        try {
+            $stream.Write($bytes, 0, $bytes.Length)
+        }
+        finally {
+            $stream.Dispose()
+        }
+
+        return $path
+    }
+
+    throw (New-Object System.IO.IOException (Get-WinForgeText 'já há muitas cópias da chave nesta pasta'))
 }
 
 
@@ -3297,7 +3651,18 @@ function Show-WinForgeBitLockerKey {
         }
 
         $withKeys = @($volumes | Where-Object { @($_.Keys).Count -gt 0 })
-        $withoutKeys = @($volumes | Where-Object { @($_.Keys).Count -eq 0 -and $_.State -ne "Pending" })
+        # Um disco trancado não aceita uma chave nova: ela é criada com ele aberto.
+        $withoutKeys = @($volumes | Where-Object { @($_.Keys).Count -eq 0 -and $_.State -notin @("Pending", "Locked") })
+        $lockedWithout = @($volumes | Where-Object { @($_.Keys).Count -eq 0 -and $_.State -eq "Locked" })
+
+        # Só discos trancados sem chave de recuperação: a chave nova pede o disco aberto.
+        if ($withKeys.Count -eq 0 -and $withoutKeys.Count -eq 0 -and $lockedWithout.Count -gt 0) {
+            $where = Join-WinForgeList -Items @($lockedWithout | ForEach-Object { $_.MountPoint })
+            Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Abra {0} com a senha (no Explorador de Arquivos) e volte aqui para criar uma chave de recuperação.' "$where")
+            Exit-WinForgeAction -Result (Set-WinForgeResultView -Result (New-WinForgeResult -Kind Skipped -Detail (Get-WinForgeText 'disco trancado, sem chave de recuperação') -Title $title) `
+                    -Headline (Get-WinForgeText 'Disco trancado') -Note (Get-WinForgeText 'Abra {0} com a senha e volte aqui para criar uma chave de recuperação.' "$where"))
+            return
+        }
 
         # Só discos esperando ativação: não há chave para guardar nem para criar daqui.
         if ($withKeys.Count -eq 0 -and $withoutKeys.Count -eq 0) {

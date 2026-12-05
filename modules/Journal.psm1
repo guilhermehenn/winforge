@@ -1,4 +1,7 @@
-﻿# Histórico de mudanças: o diário do que o WinForge mudou no PC, com o desfazer de cada mudança que dá para desfazer.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Histórico de mudanças: o diário do que o WinForge mudou no PC, com o desfazer de cada mudança que dá para desfazer.
 #
 # Cada ação que muda o Windows anota uma linha (o que foi feito, quando e, quando existe, como desfazer) com
 # Add-WinForgeChange, que fica no Core: assim qualquer módulo anota sem depender deste. Aqui ficam o desfazer de cada
@@ -257,11 +260,23 @@ function Undo-WinForgeChange {
 
             $backup = @($read.Entries)
 
+            # O backup de uma versão anterior (na pasta de dados, onde qualquer programa da conta escreve) não é usado,
+            # como em Rede > Desfazer a troca de DNS: a mudança fica na lista, e a frase diz o que fazer.
+            if ($backup.Count -eq 0 -and (Test-WinForgeLegacyDnsBackup)) {
+                return (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'o DNS de antes foi guardado por uma versão anterior do WinForge e, por segurança, não é usado; para voltar ao DNS do roteador, escolha Automático em Rede > Trocar o servidor DNS'))
+            }
+
             if ($backup.Count -eq 0) {
                 return (New-WinForgeResult -Kind Ok -Detail (Get-WinForgeText 'o DNS já estava como antes'))
             }
 
-            $undo = Restore-WinForgeDnsFromBackup -Backup $backup -Adapters @(Get-WinForgeDnsAdapters)
+            $adapters = @(Get-WinForgeDnsAdapters)
+
+            if ($adapters.Count -eq 0 -and (Test-WinForgeNetQueryStuck)) {
+                return (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'o Windows não respondeu à consulta dos adaptadores de rede; tente de novo em alguns minutos'))
+            }
+
+            $undo = Restore-WinForgeDnsFromBackup -Backup $backup -Adapters $adapters
             $unknown = @(Get-WinForgeJsonValue -Object $undo -Name "Unknown" -Default @())
 
             if ($undo.Failed.Count -gt 0 -or $undo.Missing.Count -gt 0 -or $unknown.Count -gt 0) {

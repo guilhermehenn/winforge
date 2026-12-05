@@ -1,4 +1,7 @@
-﻿# Desempenho: liberar memória, ver o que está pesando agora e "Acelerar agora" (memória + temporários, num clique).
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Desempenho: liberar memória, ver o que está pesando agora e "Acelerar agora" (memória + temporários, num clique).
 #
 # Sobre a memória, o WinForge é honesto: o Windows usa a memória livre como cache e a recupera sozinho. Liberar ajuda
 # antes de abrir algo pesado (um jogo, um editor de vídeo) num PC com pouca memória; o efeito some aos poucos, conforme
@@ -32,16 +35,24 @@ function Get-WinForgeMemoryUsage {
         }
     }
 
-    $total = [double](Get-WinForgeJsonValue -Object $os -Name "TotalVisibleMemorySize" -Default 0) * 1KB
-    $available = [double](Get-WinForgeJsonValue -Object $os -Name "FreePhysicalMemory" -Default 0) * 1KB
+    $totalKb = Get-WinForgeJsonValue -Object $os -Name "TotalVisibleMemorySize" -Default $null
+    $availableKb = Get-WinForgeJsonValue -Object $os -Name "FreePhysicalMemory" -Default $null
 
-    if ($total -le 0) { return $null }
+    # As duas leituras, ou nenhuma: sem o disponível, ele contava como zero, e a página dizia "16 GB de 16 GB (100%) ·
+    # alta", a Verificação do PC pedia para fechar programas e o Liberar memória media a partir disso. Um disponível maior
+    # que o total também não é uma leitura (daria "0%").
+    if ($null -eq $totalKb -or $null -eq $availableKb) { return $null }
+
+    $total = [double]$totalKb * 1KB
+    $available = [double]$availableKb * 1KB
+
+    if ($total -le 0 -or $available -lt 0 -or $available -gt $total) { return $null }
 
     return [PSCustomObject]@{
         Total     = $total
         Available = $available
-        Used      = [Math]::Max([double]0, $total - $available)
-        Percent   = [int][Math]::Round(100 * [Math]::Max([double]0, $total - $available) / $total)
+        Used      = $total - $available
+        Percent   = [int][Math]::Round(100 * ($total - $available) / $total)
     }
 }
 
@@ -275,6 +286,30 @@ function Write-WinForgeMemoryStillHighNotice {
 }
 
 
+function Get-WinForgeMemoryNowText {
+    <#
+    A memória de agora depois de liberar, para as faixas de Liberar memória e do Acelerar agora: "Memória em uso: 62%";
+    com -WithBefore, "Memória em uso: 62% (antes, 75%)", só quando o Windows informou as duas. "" sem a leitura pedida.
+    Antes, cada faixa fazia a mesma conta à parte.
+    #>
+    param (
+        [Parameter(Mandatory)]$Optimization,
+        [switch]$WithBefore
+    )
+
+    $after = Get-WinForgeJsonValue -Object $Optimization -Name "After" -Default $null
+    $before = Get-WinForgeJsonValue -Object $Optimization -Name "Before" -Default $null
+
+    if ($null -eq $after -or ($WithBefore -and $null -eq $before)) { return "" }
+
+    $now = (Get-WinForgeText 'Memória em uso: {0}%' "$($after.Percent)")
+
+    if ($WithBefore) { return (Get-WinForgeText '{0} (antes, {1}%)' "$now" "$($before.Percent)") }
+
+    return $now
+}
+
+
 function Set-WinForgeMemoryStillHighView {
     <#
     A faixa de quando a memória continua alta depois de liberar: o título diz isso (amarelo), a frase diz que o peso são
@@ -341,16 +376,14 @@ function Set-WinForgeMemoryOptimizationView {
         return (Set-WinForgeMemoryStillHighView -Result $Result -Optimization $Optimization -Freed $freed)
     }
 
-    # A memória de agora e de antes, quando o Windows informou as duas.
-    $after = Get-WinForgeJsonValue -Object $Optimization -Name "After" -Default $null
-    $before = Get-WinForgeJsonValue -Object $Optimization -Name "Before" -Default $null
-    $now = $(if ($null -ne $after) { (Get-WinForgeText 'Memória em uso: {0}%' "$($after.Percent)") } else { "" })
+    $now = Get-WinForgeMemoryNowText -Optimization $Optimization
 
     if (Test-WinForgeMemoryFreedLittle -Optimization $Optimization) {
         return (Set-WinForgeResultView -Result $Result -Headline (Get-WinForgeText 'A memória já estava folgada') -Note $(if ($now) { (Get-WinForgeText '{0}; quase nada a liberar.' "$now") } else { (Get-WinForgeText 'Quase nada a liberar.') }) -HideSummary)
     }
 
-    $lead = $(if ($now -and $null -ne $before) { (Get-WinForgeText '{0} (antes, {1}%). ' "$now" "$($before.Percent)") } else { "" })
+    $lead = Get-WinForgeMemoryNowText -Optimization $Optimization -WithBefore
+    if ($lead) { $lead += ". " }
 
     return (Set-WinForgeResultView -Result $Result -Headline (Get-WinForgeText '{0} liberados' "$freed") -Note (Get-WinForgeText '{0}Ajuda antes de abrir algo pesado; o efeito some aos poucos.' "${lead}") -HideSummary)
 }
@@ -480,10 +513,8 @@ function Set-WinForgeBoostView {
         return (Set-WinForgeMemoryStillHighView -Result $Result -Optimization $Optimization -Freed $freed -Extra $extra)
     }
 
-    # A memória de agora e de antes, quando o Windows informou as duas.
     $after = Get-WinForgeJsonValue -Object $Optimization -Name "After" -Default $null
-    $before = Get-WinForgeJsonValue -Object $Optimization -Name "Before" -Default $null
-    $now = $(if ($null -ne $after) { (Get-WinForgeText 'Memória em uso: {0}%' "$($after.Percent)") } else { "" })
+    $now = Get-WinForgeMemoryNowText -Optimization $Optimization
 
     if ($little -and $TempBytes -lt $script:WinForgeMemoryLittleBytes) {
         return (Set-WinForgeResultView -Result $Result -Headline (Get-WinForgeText 'O PC já estava leve') -Note (& $join $(if ($now) { (Get-WinForgeText '{0}; quase nada a liberar' "$now") } else { (Get-WinForgeText 'Quase nada a liberar') }) $(if ($tempState -eq "InUse") { $tempPart } else { "" })) -HideSummary:$hide)
@@ -494,7 +525,7 @@ function Set-WinForgeBoostView {
         return (Set-WinForgeResultView -Result $Result -Headline (Get-WinForgeText '{0} de temporários apagados' "$tempText") -Note (& $join (Get-WinForgeText 'A memória já estava folgada{0}' "$(if ($null -ne $after) { (Get-WinForgeText ' ({0}% em uso)' "$($after.Percent)") })") "") -HideSummary:$hide)
     }
 
-    $note = & $join $(if ($now -and $null -ne $before) { (Get-WinForgeText '{0} (antes, {1}%)' "$now" "$($before.Percent)") } else { "" }) $tempPart
+    $note = & $join (Get-WinForgeMemoryNowText -Optimization $Optimization -WithBefore) $tempPart
     if ($tempState -ne "Failed" -and -not $OtherAccount) { $note += (Get-WinForgeText ' O efeito na memória some aos poucos.') }
 
     return (Set-WinForgeResultView -Result $Result -Headline (Get-WinForgeText '{0} liberados' "$memory") -Note $note -HideSummary:$hide)
@@ -600,23 +631,40 @@ function Invoke-WinForgeBoost {
 # Programas pesando agora
 # ---------------------------------------------------------------------------
 
-function Get-WinForgeProtectedProcessNames {
-    # Processos que não podem ser fechados por aqui: os do Windows (fechá-los derruba a sessão ou o próprio Windows), os
-    # de instalação e atualização (fechá-los no meio estraga a instalação) e os que hospedam o próprio WinForge (o
-    # PowerShell e o terminal do console). Também os que o Windows divide entre vários programas: o WebView2 (Teams,
-    # Outlook, Widgets e a busca desenham as janelas com ele; encerrá-lo derruba todos), a moldura dos aplicativos da
-    # Store (ApplicationFrameHost) e a busca do Windows 10 (SearchApp).
-    return @(
+# Os processos que não se fecham por aqui, pelo motivo que a lista dos que pesam mostra ao lado de cada um. Uma tabela só
+# para a lista dos nomes (Get-WinForgeProtectedProcessNames) e a dos motivos (Get-WinForgeProtectedProcessReason): antes,
+# os motivos repetiam parte dos nomes numa segunda lista, e um nome novo de instalação entrava como "do Windows".
+$script:WinForgeProtectedProcessGroups = [ordered]@{
+    # A janela aberta do próprio WinForge.
+    WinForge = @("WinForge")
+    # O PowerShell e o terminal: podem ser o monitor da bandeja, a janela de texto do WinForge ou um script seu.
+    Host     = @("powershell", "pwsh", "WindowsTerminal", "OpenConsole")
+    # Instalação e atualização: fechá-los no meio estraga a instalação.
+    Install  = @("msiexec", "TiWorker", "TrustedInstaller", "MoUsoCoreWorker", "wuauclt", "UsoClient")
+    # Os que vários programas dividem: o WebView2 (Teams, Outlook, Widgets e a busca desenham as janelas com ele) e os
+    # hospedeiros de componentes; encerrá-los derruba todos.
+    Shared   = @("msedgewebview2", "rundll32", "dllhost")
+    # O Windows: fechá-los derruba a sessão ou o próprio Windows. Também a moldura dos aplicativos da Store
+    # (ApplicationFrameHost) e a busca do Windows 10 (SearchApp).
+    Windows  = @(
         "Idle", "System", "Registry", "smss", "csrss", "wininit", "winlogon", "services", "lsass", "lsaiso", "svchost", "dwm",
         "fontdrvhost", "Memory Compression", "explorer", "sihost", "ctfmon", "taskhostw", "RuntimeBroker", "SearchHost",
         "SearchIndexer", "StartMenuExperienceHost", "ShellExperienceHost", "TextInputHost", "audiodg", "spoolsv", "conhost",
         "WmiPrvSE", "MsMpEng", "NisSrv", "SecurityHealthService", "SecurityHealthSystray", "SgrmBroker", "smartscreen",
-        "dllhost", "Secure System", "LogonUI", "WUDFHost", "msiexec", "TiWorker", "TrustedInstaller",
-        "MoUsoCoreWorker", "wuauclt", "UsoClient", "powershell", "pwsh", "WindowsTerminal", "OpenConsole", "WinForge",
-        "msedgewebview2", "ApplicationFrameHost", "SearchApp", "SearchUI", "LockApp", "ShellHost", "Widgets", "WidgetService",
-        "backgroundTaskHost", "rundll32", "SystemSettingsBroker", "UserOOBEBroker", "ChsIME", "TabTip", "AggregatorHost",
-        "MpDefenderCoreService"
+        "Secure System", "LogonUI", "WUDFHost", "ApplicationFrameHost", "SearchApp", "SearchUI", "LockApp", "ShellHost",
+        "Widgets", "WidgetService", "backgroundTaskHost", "SystemSettingsBroker", "UserOOBEBroker", "ChsIME", "TabTip",
+        "AggregatorHost", "MpDefenderCoreService"
     )
+}
+
+# Um serviço (os processos da sessão 0) entra na lista dos que pesam só a partir deste uso do processador: abaixo disso,
+# ele não explica a lentidão, e o svchost, somado em dezenas de processos, apareceria sempre.
+$script:WinForgeServiceCpuPercent = 5
+
+
+function Get-WinForgeProtectedProcessNames {
+    # Os processos que não podem ser fechados por aqui ($script:WinForgeProtectedProcessGroups).
+    return @(foreach ($names in $script:WinForgeProtectedProcessGroups.Values) { $names })
 }
 
 
@@ -649,9 +697,13 @@ function Get-WinForgeProcessSample {
     Lê os processos duas vezes (com $IntervalMilliseconds entre as leituras) e devolve, por programa (processos com o
     mesmo nome somados): Name, Description, Company, Count, Cpu (% do PC no intervalo), CpuUnread (quantos processos o
     Windows não deixou medir: abertos como Administrador, com o WinForge sem), Memory (bytes, o conjunto de trabalho
-    privado, como no Gerenciador de Tarefas), Ids, Processes e Protected. Description e Company começam com o nome do
-    processo; Add-WinForgeProcessDetails as preenche só para os que vão aparecer. Só entram os processos desta sessão do
-    Windows: os de serviços (sessão 0) e os de outras contas logadas (troca rápida de usuário) não são da pessoa.
+    privado, como no Gerenciador de Tarefas), Ids, Processes, Protected e Service. Description e Company começam com o nome
+    do processo; Add-WinForgeProcessDetails as preenche só para os que vão aparecer. Entram os processos desta sessão do
+    Windows e os dos serviços (a sessão 0, onde o Windows os isola dos programas), estes num grupo à parte por nome, com
+    Service e Protected: nunca são fechados por aqui, e só aparecem quando pesam no processador (Get-WinForgeHeavyProcesses).
+    Sem eles, a tela não explicava a lentidão de uma atualização do Windows (TiWorker) ou de uma verificação do antivírus
+    (MsMpEng), que a tabela dos protegidos até nomeava. Os de outras contas logadas (troca rápida de usuário) ficam de
+    fora: não são da pessoa.
     Processes guarda, de cada um, o Id e a hora em que começou: entre medir e fechar passam minutos, e o Windows
     reaproveita o número de um processo que saiu. A memória é lida no intervalo entre as duas leituras, que é de espera.
     #>
@@ -663,10 +715,12 @@ function Get-WinForgeProcessSample {
     # até a outra (percorrer centenas de processos leva tempo, e o uso pareceria maior).
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $session = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+    # Rodando como serviço (sessão 0), não há outra sessão de serviços a separar.
+    $withServices = ($session -ne 0)
     $first = @{}
 
     foreach ($process in @(Get-Process -ErrorAction SilentlyContinue)) {
-        if ($process.SessionId -ne $session) { continue }
+        if ($process.SessionId -ne $session -and -not ($withServices -and $process.SessionId -eq 0)) { continue }
 
         # Sem acesso, o Windows nega a leitura: conforme o PowerShell, isso vem como erro ou como valor vazio. Os dois
         # contam como "sem leitura".
@@ -688,7 +742,9 @@ function Get-WinForgeProcessSample {
 
     foreach ($process in @(Get-Process -ErrorAction SilentlyContinue)) {
         if ($process.Id -eq $PID -or $process.Id -eq 0) { continue }
-        if ($process.SessionId -ne $session) { continue }
+
+        $service = ($withServices -and $process.SessionId -eq 0)
+        if ($process.SessionId -ne $session -and -not $service) { continue }
 
         # Um processo que começou no intervalo não tem a primeira leitura: o uso dele fica de fora (zero), sem contar como
         # "sem leitura". O que o Windows não deixa ler (aberto como Administrador) conta.
@@ -719,9 +775,11 @@ function Get-WinForgeProcessSample {
         }
 
         $name = [string]$process.ProcessName
+        # Um programa e um serviço com o mesmo nome (o AnyDesk, por exemplo) ficam em grupos separados: só o programa se fecha.
+        $key = $(if ($service) { "service|$name" } else { $name })
 
-        if (-not $groups.ContainsKey($name)) {
-            $groups[$name] = [PSCustomObject]@{
+        if (-not $groups.ContainsKey($key)) {
+            $groups[$key] = [PSCustomObject]@{
                 Name        = $name
                 Description = $name
                 Company     = ""
@@ -731,7 +789,8 @@ function Get-WinForgeProcessSample {
                 Memory      = [double]0
                 Ids         = New-Object System.Collections.ArrayList
                 Processes   = New-Object System.Collections.ArrayList
-                Protected   = ($protected -contains $name)
+                Protected   = ($service -or $protected -contains $name)
+                Service     = $service
             }
         }
 
@@ -746,7 +805,7 @@ function Get-WinForgeProcessSample {
             try { $memory = [double]$process.PrivateMemorySize64 } catch { $memory = [double]$process.WorkingSet64 }
         }
 
-        $group = $groups[$name]
+        $group = $groups[$key]
         $group.Count++
         $group.Cpu += $cpu
         if (-not $cpuRead) { $group.CpuUnread++ }
@@ -793,8 +852,9 @@ function Add-WinForgeProcessDetails {
     # Dois programas com o mesmo nome amigável (python e pythonw são "Python"; java e javaw, "Java(TM) Platform SE
     # binary") seriam gêmeos na lista e na pergunta ("Fechar Python e Python?"): o nome do processo os separa. O que ficou
     # com o nome do processo, exatamente (sem leitura do arquivo), já é diferente dos outros: a comparação respeita as
-    # maiúsculas, porque "Python", o nome amigável do python, não é o nome do processo.
-    foreach ($twins in @($Groups | Group-Object -Property Description | Where-Object { $_.Count -gt 1 })) {
+    # maiúsculas, porque "Python", o nome amigável do python, não é o nome do processo. Um serviço não entra na conta: ele
+    # não vai para a pergunta, e a marca dele na lista ("serviço em segundo plano") já o separa do programa.
+    foreach ($twins in @($Groups | Where-Object { -not (Test-WinForgeProcessGroupService -Process $_) } | Group-Object -Property Description | Where-Object { $_.Count -gt 1 })) {
         foreach ($group in $twins.Group) {
             if ([string]$group.Description -cne [string]$group.Name) { $group.Description = "$($group.Description) ($($group.Name))" }
         }
@@ -803,18 +863,22 @@ function Add-WinForgeProcessDetails {
 
 
 function Get-WinForgeHeavyProcesses {
-    # Os programas que mais pesam: os $Top de maior CPU e os $Top de maior memória, sem repetir, do mais pesado ao mais
-    # leve, com o nome amigável e o fabricante.
+    <#
+    Os programas que mais pesam: os $Top de maior CPU e os $Top de maior memória, sem repetir, do mais pesado ao mais
+    leve, com o nome amigável e o fabricante. Os serviços entram só pelo processador, a partir de
+    $script:WinForgeServiceCpuPercent: pela memória, o svchost somado estaria sempre lá, sem nada a fazer.
+    #>
     param (
         [object[]]$Sample = @(Get-WinForgeProcessSample),
         [int]$Top = 6
     )
 
-    $byCpu = @($Sample | Where-Object { $_.Cpu -ge 1 } | Sort-Object -Property Cpu -Descending | Select-Object -First $Top)
-    $byMemory = @($Sample | Sort-Object -Property Memory -Descending | Select-Object -First $Top)
-    $names = @($byCpu + $byMemory | ForEach-Object { $_.Name } | Select-Object -Unique)
+    $keyOf = { param ($Group) $(if (Test-WinForgeProcessGroupService -Process $Group) { "service|$($Group.Name)" } else { [string]$Group.Name }) }
+    $byCpu = @($Sample | Where-Object { $_.Cpu -ge $(if (Test-WinForgeProcessGroupService -Process $_) { $script:WinForgeServiceCpuPercent } else { 1 }) } | Sort-Object -Property Cpu -Descending | Select-Object -First $Top)
+    $byMemory = @($Sample | Where-Object { -not (Test-WinForgeProcessGroupService -Process $_) } | Sort-Object -Property Memory -Descending | Select-Object -First $Top)
+    $keys = @($byCpu + $byMemory | ForEach-Object { & $keyOf $_ } | Select-Object -Unique)
     # Na ordem em que a tela mostra: pelo processador arredondado ("quase parado" empata em zero) e, no empate, pela memória.
-    $heavy = @($Sample | Where-Object { $names -contains $_.Name } | Sort-Object -Property @{ Expression = { if ($_.Cpu -ge 1) { [Math]::Round($_.Cpu) } else { 0 } }; Descending = $true }, @{ Expression = { $_.Memory }; Descending = $true })
+    $heavy = @($Sample | Where-Object { $keys -contains (& $keyOf $_) } | Sort-Object -Property @{ Expression = { if ($_.Cpu -ge 1) { [Math]::Round($_.Cpu) } else { 0 } }; Descending = $true }, @{ Expression = { $_.Memory }; Descending = $true })
 
     Add-WinForgeProcessDetails -Groups $heavy
 
@@ -843,17 +907,41 @@ function Format-WinForgeProcessUsage {
 
 
 function Get-WinForgeProtectedProcessReason {
-    # Por que um processo protegido não entra na lista para fechar, na marca que ele leva na lista dos que pesam.
-    param ([Parameter(Mandatory)][string]$Name)
+    <#
+    Por que um processo não entra na lista para fechar, na marca que ele leva na lista dos que pesam: o motivo da tabela
+    dos protegidos ($script:WinForgeProtectedProcessGroups); fora dela, um serviço (-Service) é "serviço em segundo
+    plano" (de outro fabricante, ou do Windows sem motivo próprio), e o resto, "do Windows".
+    #>
+    param (
+        [Parameter(Mandatory)][string]$Name,
+        [switch]$Service
+    )
 
-    # O WinForge que está aberto fica fora da lista; um PowerShell ou terminal que aparece pode ser o monitor da bandeja,
-    # a janela de texto do WinForge ou um script seu: fechar por aqui poderia derrubar o WinForge.
-    if ($Name -eq "WinForge") { return (Get-WinForgeText 'usado pelo WinForge') }
-    if ($Name -in @("powershell", "pwsh", "WindowsTerminal", "OpenConsole")) { return (Get-WinForgeText 'pode ser o WinForge') }
-    if ($Name -in @("msiexec", "TiWorker", "TrustedInstaller", "MoUsoCoreWorker", "wuauclt", "UsoClient")) { return (Get-WinForgeText 'instalação ou atualização') }
-    if ($Name -in @("msedgewebview2", "rundll32", "dllhost")) { return (Get-WinForgeText 'usado por vários programas') }
+    $group = ""
+
+    foreach ($key in $script:WinForgeProtectedProcessGroups.Keys) {
+        if ($script:WinForgeProtectedProcessGroups[$key] -contains $Name) { $group = [string]$key; break }
+    }
+
+    switch ($group) {
+        "WinForge" { return (Get-WinForgeText 'usado pelo WinForge') }
+        "Host" { return (Get-WinForgeText 'pode ser o WinForge') }
+        "Install" { return (Get-WinForgeText 'instalação ou atualização') }
+        "Shared" { return (Get-WinForgeText 'usado por vários programas') }
+        "Windows" { return (Get-WinForgeText 'do Windows') }
+    }
+
+    if ($Service) { return (Get-WinForgeText 'serviço em segundo plano') }
 
     return (Get-WinForgeText 'do Windows')
+}
+
+
+function Test-WinForgeProcessGroupService {
+    # Se o programa medido é um serviço (Service, os processos da sessão 0 em Get-WinForgeProcessSample).
+    param ([Parameter(Mandatory)]$Process)
+
+    return [bool](Get-WinForgeJsonValue -Object $Process -Name "Service" -Default $false)
 }
 
 
@@ -1114,6 +1202,15 @@ function Stop-WinForgeProcessGroup {
     )
 
     $name = [string]$Process.Name
+
+    # Um serviço ou um processo protegido não se fecha por aqui, também chamado de outro lugar além da tela (que já os deixa
+    # fora da lista de fechar): com os serviços na medição, a regra fica na própria função que fecha.
+    $service = Test-WinForgeProcessGroupService -Process $Process
+
+    if ($service -or [bool](Get-WinForgeJsonValue -Object $Process -Name "Protected" -Default $false)) {
+        return (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'não pode ser fechado por aqui ({0})' "$(Get-WinForgeProtectedProcessReason -Name $name -Service:$service)"))
+    }
+
     $entries = @(Get-WinForgeJsonValue -Object $Process -Name "Processes" -Default @())
     $windowed = @()
     $background = @()
@@ -1275,7 +1372,7 @@ function Show-WinForgeHeavyProcesses {
 
             # Os protegidos aparecem (é bom saber o que pesa), com o motivo: não entram na lista para fechar.
             $value = Format-WinForgeProcessUsage -Process $process
-            if ($process.Protected) { $value += " · $(Get-WinForgeProtectedProcessReason -Name ([string]$process.Name))" }
+            if ($process.Protected) { $value += " · $(Get-WinForgeProtectedProcessReason -Name ([string]$process.Name) -Service:(Test-WinForgeProcessGroupService -Process $process))" }
 
             Write-WinForgeKeyValue -Label $label -Value $value -LabelWidth 34
         }
@@ -1292,7 +1389,7 @@ function Show-WinForgeHeavyProcesses {
         # Só olhar não tem veredito: sem desfecho registrado, a janela termina sem a faixa "Tudo certo", e a lista é o
         # conteúdo da tela.
         if ($closable.Count -eq 0) {
-            # O que mais pesa é do Windows, de uma instalação em andamento ou do próprio WinForge.
+            # O que mais pesa é do Windows, um serviço, uma instalação em andamento ou o próprio WinForge.
             Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Nada do que mais pesa agora pode ser fechado por aqui.')
             Exit-WinForgeAction
             return
@@ -1392,15 +1489,18 @@ function Show-WinForgeHeavyProcesses {
         }
 
         if ($failed.Count -eq 0) {
-            # Na janela, o título diz quantos, e a frase, o efeito na memória (os nomes ficam no resumo); sem a leitura da
-            # memória, a frase diz quais.
+            # Na janela, o título diz qual (um programa só, como "Spotify desativado" em Gerenciar inicialização) ou quantos,
+            # e a frase, o efeito na memória; sem a leitura da memória, a frase diz quais, quando foram mais de um.
+            $closedNames = @($results | ForEach-Object { [string]$_.Etapa })
             $closedText = Format-WinForgeCount -Count $results.Count -One (Get-WinForgeText 'programa fechado') -Many (Get-WinForgeText 'programas fechados')
             $final = New-WinForgeResult -Kind Ok -Detail $closedText -Title $title
+            $headline = $(if ($results.Count -eq 1) { (Get-WinForgeText '{0} fechado' "$($closedNames[0])") } else { $closedText })
             $note = $(
                 if ($null -ne $now) { (Get-WinForgeText 'Memória em uso agora: {0}% (antes, {1}%).' "$($now.Percent)" "$($memory.Percent)") }
-                else { $(if ($results.Count -eq 1) { (Get-WinForgeText 'Fechado: {0}.' "$(Join-WinForgeList -Items @($results | ForEach-Object { [string]$_.Etapa }))") } else { (Get-WinForgeText 'Fechados: {0}.' "$(Join-WinForgeList -Items @($results | ForEach-Object { [string]$_.Etapa }))") }) }
+                elseif ($results.Count -gt 1) { (Get-WinForgeText 'Fechados: {0}.' "$(Join-WinForgeList -Items $closedNames)") }
+                else { "" }
             )
-            [void](Set-WinForgeResultView -Result $final -Headline $closedText -Note $note)
+            [void](Set-WinForgeResultView -Result $final -Headline $headline -Note $note)
         }
         elseif (@($failed | Where-Object { $_.Kind -eq "Failed" }).Count -eq $results.Count) {
             $final = New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'não foi possível fechar: {0}' "$names") -Title $title

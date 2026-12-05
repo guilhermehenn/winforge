@@ -1,4 +1,7 @@
-﻿# Rede: o que o Windows diz da conexão (a faixa da página), o teste de conectividade (ping), o reparo de rede e DNS, o
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Rede: o que o Windows diz da conexão (a faixa da página), o teste de conectividade (ping), o reparo de rede e DNS, o
 # teste de velocidade e as informações dos adaptadores. A troca do DNS, o Wi-Fi (relatório e senha) e o relógio ficam em
 # NetworkTools.psm1.
 
@@ -128,6 +131,48 @@ function Wait-WinForgeTask {
 }
 
 
+# A consulta de rede ao Windows que passou do prazo (Invoke-WinForgeNetQuery) e até quando as próximas desistem na hora.
+$script:WinForgeNetQueryStuck = $null
+$script:WinForgeNetQueryStuckUntil = [datetime]::MinValue
+
+
+function Invoke-WinForgeNetQuery {
+    <#
+    Uma consulta de rede ao Windows (Get-NetAdapter, Get-NetIPAddress, Get-DnsClientServerAddress, Get-VpnConnection...)
+    com prazo, pelo Invoke-WinForgeCimCommand. Esses comandos passam pelo WMI e não têm prazo próprio: um WMI com defeito
+    deixava as telas da Rede, a troca de DNS e o reparo que o Otimizar faz sozinho parados sem fim. Depois de uma consulta
+    sem resposta, as próximas falham na hora, com o mesmo erro (TimeoutException), por 5 minutos: uma tela faz várias, e
+    cada uma esperaria o prazo inteiro de novo. Os outros erros sobem como vieram.
+    #>
+    param (
+        [Parameter(Mandatory)]
+        [string]$Name,
+
+        [hashtable]$Parameters = @{}
+    )
+
+    if (Test-WinForgeNetQueryStuck) { throw $script:WinForgeNetQueryStuck }
+
+    try {
+        return @(Invoke-WinForgeCimCommand -Name $Name -Parameters $Parameters)
+    }
+    catch {
+        if ($_.Exception -is [System.TimeoutException]) {
+            $script:WinForgeNetQueryStuck = $_.Exception
+            $script:WinForgeNetQueryStuckUntil = [datetime]::UtcNow.AddMinutes(5)
+        }
+
+        throw
+    }
+}
+
+
+function Test-WinForgeNetQueryStuck {
+    # Se uma consulta de rede ao Windows passou do prazo há pouco (Invoke-WinForgeNetQuery): as próximas desistem na hora.
+    return ($null -ne $script:WinForgeNetQueryStuck -and [datetime]::UtcNow -lt $script:WinForgeNetQueryStuckUntil)
+}
+
+
 # ---------------------------------------------------------------------------
 # Conectividade e ping
 # ---------------------------------------------------------------------------
@@ -179,11 +224,23 @@ function Get-WinForgePingReplies {
                 }
             }
 
+            # Um prazo só para a rodada, contado do envio: cada pedido já tem o seu (TimeoutMilliseconds), e a folga cobre o
+            # nome que ainda vira endereço antes do envio. Com um prazo novo para cada endereço, as esperas dos que não
+            # respondiam se somavam.
+            $limit = [Math]::Ceiling($TimeoutMilliseconds / 1000) + 3
+
             foreach ($entry in $sent) {
                 if ($null -eq $entry.Task) { continue }
 
                 try {
-                    Wait-WinForgeTask -Task $entry.Task -TimeoutSeconds ([int][Math]::Ceiling($TimeoutMilliseconds / 1000) + 3)
+                    $left = $limit - $clock.Elapsed.TotalSeconds
+
+                    if ($left -le 0 -and -not $entry.Task.IsCompleted) {
+                        Write-Verbose "Ping para $($entry.Name): sem resposta no prazo da rodada"
+                        continue
+                    }
+
+                    Wait-WinForgeTask -Task $entry.Task -TimeoutSeconds ([int][Math]::Max(0, [Math]::Ceiling($left)))
                     $reply = $entry.Task.Result
                     if ($null -ne $reply -and [string]$reply.Status -eq "Success") { $replies[$entry.Name].Add([double]$reply.RoundtripTime) }
                 }
@@ -299,7 +356,7 @@ function Get-WinForgeWindowsInternetStatus {
     tem, e $null quando não deu para saber.
     #>
     try {
-        $profiles = @(Get-NetConnectionProfile -ErrorAction Stop | Where-Object { $null -ne $_ })
+        $profiles = @(Invoke-WinForgeNetQuery -Name "Get-NetConnectionProfile" | Where-Object { $null -ne $_ })
     }
     catch {
         return $null
@@ -322,7 +379,7 @@ function Test-WinForgeNetworkConnected {
     nenhuma (Wi-Fi desligado, cabo solto, modo avião) e $null quando não deu para saber.
     #>
     try {
-        $profiles = @(Get-NetConnectionProfile -ErrorAction Stop | Where-Object { $null -ne $_ })
+        $profiles = @(Invoke-WinForgeNetQuery -Name "Get-NetConnectionProfile" | Where-Object { $null -ne $_ })
     }
     catch {
         # Sem nenhum perfil, a consulta pode responder com o erro de "nenhum objeto encontrado" em vez de uma lista vazia.
@@ -338,10 +395,12 @@ function Test-WinForgeNetworkConnected {
 function Get-WinForgeInternetConnection {
     <#
     O que o próprio Windows diz da conexão agora: o indicador de conectividade dele, o mesmo do ícone de rede da barra de
-    tarefas, lido pela API do Windows (Windows.Networking.Connectivity), na hora e sem o WMI. Devolve Level e Name.
+    tarefas, lido pela API do Windows (Windows.Networking.Connectivity), na hora e sem o WMI. Devolve Level, Name e Ssid.
     Level: Internet (com internet), Limited (acesso limitado: em geral, um Wi-Fi que pede login numa página, como o de
     hotel e aeroporto; às vezes, um proxy no caminho), Local (ligado a uma rede, sem internet), None (nenhuma rede) ou ""
-    (não deu para saber). Name: a rede, como a pessoa a conhece ("Wi-Fi Casa", "Cabo de rede", "Rede celular").
+    (não deu para saber). Name: a rede, como a pessoa a conhece ("Wi-Fi Casa", "Cabo de rede", "Rede celular"). Ssid: o
+    nome da rede Wi-Fi conectada, como o Windows o guarda (vazio sem Wi-Fi); a API dele responde mesmo com a Localização
+    desligada, que no Windows 11 recente esconde a rede conectada do "netsh wlan show interfaces".
     A Microsoft avisa que é um indício: quem confirma é o teste de conectividade, para onde a faixa da página leva.
     #>
     try {
@@ -357,7 +416,7 @@ function Get-WinForgeInternetConnection {
             ) | Select-Object -First 1
         }
 
-        if ($null -eq $connection) { return [PSCustomObject]@{ Level = "None"; Name = "" } }
+        if ($null -eq $connection) { return [PSCustomObject]@{ Level = "None"; Name = ""; Ssid = "" } }
 
         $level = switch ([string]$connection.GetNetworkConnectivityLevel()) {
             "InternetAccess" { "Internet" }
@@ -369,10 +428,10 @@ function Get-WinForgeInternetConnection {
         # O nome que a pessoa reconhece: o da rede Wi-Fi (sem a Localização, no Windows 11 recente, pode vir vazio), o cabo
         # ou a rede celular.
         $name = ""
+        $ssid = ""
 
         try {
             if ([bool]$connection.IsWlanConnectionProfile) {
-                $ssid = ""
                 try { $ssid = [string]$connection.WlanConnectionProfileDetails.GetConnectedSsid() } catch { $ssid = "" }
                 if (-not $ssid) { $ssid = [string]$connection.ProfileName }
                 $name = $(if ($ssid) { (Get-WinForgeText 'Wi-Fi {0}' "$ssid") } else { "Wi-Fi" })
@@ -385,11 +444,11 @@ function Get-WinForgeInternetConnection {
             $name = [string]$connection.ProfileName
         }
 
-        return [PSCustomObject]@{ Level = $level; Name = $name.Trim() }
+        return [PSCustomObject]@{ Level = $level; Name = $name.Trim(); Ssid = $ssid }
     }
     catch {
         Write-Verbose "Conexão segundo o Windows: $($_.Exception.Message)"
-        return [PSCustomObject]@{ Level = ""; Name = "" }
+        return [PSCustomObject]@{ Level = ""; Name = ""; Ssid = "" }
     }
 }
 
@@ -627,10 +686,30 @@ function Test-WinForgePing {
             return
         }
 
-        # Os cinco endereços ao mesmo tempo, quatro pacotes cada; o andamento vai para a barra de progresso (uma linha por
-        # alvo ficaria no resumo depois do fim).
+        # Os nomes viram endereços antes, todos juntos e com prazo (Resolve-WinForgeDnsNames), e o ping vai direto ao
+        # endereço: pelo nome, cada pacote perguntava ao DNS de novo, e com o DNS fora do ar (o problema que o teste existe
+        # para achar) cada rodada esperava o Windows desistir dele, cerca de 10 segundos, e o teste levava perto de um
+        # minuto. Um nome sem endereço não é pingado: os pacotes dele contam como perdidos, como antes.
+        $addresses = @{}
+
         try {
-            $replies = Get-WinForgePingReplies -ComputerName @($targets | ForEach-Object { $_.Host }) -Count 4 -Activity (Get-WinForgeText 'Testando a conectividade')
+            $names = @($targets | Where-Object { -not (Test-WinForgeIpAddressText -Text $_.Host) } | ForEach-Object { $_.Host })
+            $resolved = @{}
+
+            if ($names.Count -gt 0) {
+                Write-Progress -Activity (Get-WinForgeText 'Testando a conectividade') -Status (Get-WinForgeText 'consultando o DNS') -PercentComplete 0
+                $resolved = Resolve-WinForgeDnsNames -Name $names -TimeoutMilliseconds 5000
+            }
+
+            foreach ($target in $targets) {
+                if (Test-WinForgeIpAddressText -Text $target.Host) { $addresses[$target.Host] = $target.Host }
+                elseif ($null -ne $resolved[$target.Host]) { $addresses[$target.Host] = [string](@($resolved[$target.Host])[0]) }
+            }
+
+            # Os endereços ao mesmo tempo, quatro pacotes cada; o andamento vai para a barra de progresso (uma linha por alvo
+            # ficaria no resumo depois do fim).
+            $replies = Get-WinForgePingReplies -ComputerName @($targets | Where-Object { $addresses.ContainsKey($_.Host) } | ForEach-Object { $addresses[$_.Host] } | Select-Object -Unique) `
+                -Count 4 -Activity (Get-WinForgeText 'Testando a conectividade')
         }
         finally {
             Write-Progress -Activity (Get-WinForgeText 'Testando a conectividade') -Completed
@@ -638,16 +717,17 @@ function Test-WinForgePing {
 
         $results = @(
             foreach ($target in $targets) {
-                $stats = ConvertTo-WinForgePingStats -Latencies @($replies[$target.Host]) -Sent 4
+                $latencies = $(if ($addresses.ContainsKey($target.Host)) { @($replies[$addresses[$target.Host]]) } else { @() })
+                $stats = ConvertTo-WinForgePingStats -Latencies $latencies -Sent 4
                 [PSCustomObject]@{ Name = $target.Name; Host = $target.Host; Loss = $stats.Loss; Resolved = $false; Stats = $stats }
             }
         )
 
-        # Um nome que não respondeu ao ping pode ser um ping bloqueado ou um DNS quebrado: só vale perguntar ao DNS quando algum
-        # IP respondeu (sem nenhum, a conclusão é "nada responde" de qualquer jeito).
+        # Um nome que não respondeu ao ping pode ser um ping bloqueado ou um DNS quebrado: a resposta do DNS só conta quando
+        # algum IP respondeu (sem nenhum, a conclusão é "nada responde" de qualquer jeito).
         if (@($results | Where-Object { (Test-WinForgeIpAddressText -Text $_.Host) -and [int]$_.Loss -lt 100 }).Count -gt 0) {
             foreach ($row in @($results | Where-Object { -not (Test-WinForgeIpAddressText -Text $_.Host) -and [int]$_.Loss -ge 100 })) {
-                $row.Resolved = [bool](Test-WinForgeDnsResolution -Name $row.Host)
+                $row.Resolved = $addresses.ContainsKey($row.Host)
             }
         }
 
@@ -713,14 +793,14 @@ function Get-WinForgeStaticIpConfiguration {
     $dhcp = $false
 
     try {
-        foreach ($address in @(Get-NetIPAddress -ErrorAction Stop)) {
+        foreach ($address in @(Invoke-WinForgeNetQuery -Name "Get-NetIPAddress")) {
             if ($null -eq $address -or [string]$address.PrefixOrigin -ne "Manual") { continue }
             $alias = [string]$address.InterfaceAlias
             if ($alias -like "Loopback*" -or [string]$address.InterfaceIndex -eq "1") { continue }
             if (-not $names.Contains($alias)) { [void]$names.Add($alias) }
         }
 
-        foreach ($interface in @(Get-NetIPInterface -ErrorAction Stop)) {
+        foreach ($interface in @(Invoke-WinForgeNetQuery -Name "Get-NetIPInterface")) {
             if ($null -eq $interface -or [string]$interface.AddressFamily -ne "IPv4") { continue }
             $alias = [string]$interface.InterfaceAlias
             if ($alias -like "Loopback*" -or [string]$interface.InterfaceIndex -eq "1") { continue }
@@ -749,11 +829,17 @@ function Get-WinForgeManualDnsAdapters {
     Os adaptadores (Ethernet e Wi-Fi ativos, como em Trocar o servidor DNS) com DNS posto à mão, mesmo com o DHCP ligado:
     um Pi-hole, um DNS de filtro para a família, o da empresa ou o que o próprio WinForge gravou. O "netsh int ip reset"
     refaz as chaves do TCP/IP em que esses servidores ficam, e eles se perderiam. Devolve Alias e Unknown (o DNS não pôde
-    ser lido: conta junto, pelo lado seguro).
+    ser lido: conta junto, pelo lado seguro). Sem a lista dos adaptadores (o Windows sem responder no prazo, um erro do
+    WMI), uma entrada só, com Unread: não dá para saber se há DNS posto à mão, e o reparo fica do lado seguro. Antes, a
+    lista vazia parecia "nenhum DNS fixo", e o reset do TCP/IP rodava.
     #>
+    $read = Get-WinForgeDnsAdapters -Status
+
+    if (-not $read.Read) { return @([PSCustomObject]@{ Alias = ""; Unknown = $true; Unread = $true }) }
+
     return @(
-        Get-WinForgeDnsAdapters | Where-Object { $null -ne $_ -and [string]$_.Mode -in @("Static", "Unknown") } | ForEach-Object {
-            [PSCustomObject]@{ Alias = [string]$_.Alias; Unknown = ([string]$_.Mode -eq "Unknown") }
+        $read.Adapters | Where-Object { $null -ne $_ -and [string]$_.Mode -in @("Static", "Unknown") } | ForEach-Object {
+            [PSCustomObject]@{ Alias = [string]$_.Alias; Unknown = ([string]$_.Mode -eq "Unknown"); Unread = $false }
         }
     )
 }
@@ -795,7 +881,7 @@ function Get-WinForgeNetworkHoldReason {
     if (Get-Command Get-VpnConnection -ErrorAction SilentlyContinue) {
         foreach ($scope in @($false, $true)) {
             try {
-                $connections = $(if ($scope) { @(Get-VpnConnection -AllUserConnection -ErrorAction Stop) } else { @(Get-VpnConnection -ErrorAction Stop) })
+                $connections = @(Invoke-WinForgeNetQuery -Name "Get-VpnConnection" -Parameters $(if ($scope) { @{ AllUserConnection = $true } } else { @{} }))
                 if (@($connections | Where-Object { [string]$_.ConnectionStatus -eq "Connected" }).Count -gt 0) { return (Get-WinForgeText 'há uma VPN ligada') }
             }
             catch {
@@ -807,7 +893,7 @@ function Get-WinForgeNetworkHoldReason {
     if (Get-Command Get-NetAdapter -ErrorAction SilentlyContinue) {
         try {
             $pattern = '(?i)TAP-Windows|Wintun|WireGuard|AnyConnect|OpenVPN|Fortinet|FortiClient|PANGP|GlobalProtect|Juniper|Pulse Secure|Ivanti|SonicWall|Check Point|Zscaler|NordLynx|ProtonVPN|Tailscale|ZeroTier|Hamachi|Cloudflare WARP|Cisco Secure Client'
-            $vpn = @(Get-NetAdapter -ErrorAction Stop | Where-Object { [string]$_.Status -eq "Up" -and ([string]$_.InterfaceDescription -match $pattern -or [string]$_.Name -match $pattern) })
+            $vpn = @(Invoke-WinForgeNetQuery -Name "Get-NetAdapter" | Where-Object { [string]$_.Status -eq "Up" -and ([string]$_.InterfaceDescription -match $pattern -or [string]$_.Name -match $pattern) })
             if ($vpn.Count -gt 0) { return (Get-WinForgeText 'há uma VPN ligada') }
         }
         catch {
@@ -946,8 +1032,12 @@ function Invoke-WinForgeNetworkRepair {
     # Liberar e renovar o IP só quando algum adaptador conectado o pega do roteador (sem saber, não).
     $noDhcp = ([bool]$staticIp.Unknown -or -not [bool](Get-WinForgeJsonValue -Object $staticIp -Name "Dhcp" -Default $true))
     # DNS posto à mão (com os nomes, para o aviso): o reset de TCP/IP o apagaria.
+    # Sem a lista dos adaptadores, não dá para saber se há DNS posto à mão: o reset de TCP/IP sai, pelo lado seguro.
     $manualDns = @(Get-WinForgeManualDnsAdapters)
-    $hasManualDns = ($manualDns.Count -gt 0)
+    $dnsUnread = (@($manualDns | Where-Object { [bool](Get-WinForgeJsonValue -Object $_ -Name "Unread" -Default $false) }).Count -gt 0)
+    $manualDns = @($manualDns | Where-Object { -not [bool](Get-WinForgeJsonValue -Object $_ -Name "Unread" -Default $false) })
+    $hasManualDns = ($manualDns.Count -gt 0 -or $dnsUnread)
+
     $final = New-WinForgeResult -Kind Ok -Title $title
 
     # O reparo refaz as configurações de rede do Windows, o que costuma resolver internet que não abre sites; o que ele faz
@@ -1074,7 +1164,10 @@ function Invoke-WinForgeNetworkRepair {
     }
 
     # Com IP estático, o reset de TCP/IP já saiu, e o aviso acima já diz isso.
-    if ($hasManualDns -and -not $hasStaticIp) {
+    if ($dnsUnread -and -not $hasStaticIp) {
+        Write-WinForgeStatus -Type Warning -Notice -Message (Get-WinForgeText 'Não foi possível ler o DNS dos adaptadores de rede: redefinir TCP/IP foi removido para não apagar um DNS posto à mão.')
+    }
+    elseif ($hasManualDns -and -not $hasStaticIp) {
         $fixed = @($manualDns | Where-Object { -not $_.Unknown } | ForEach-Object { $_.Alias })
         $unread = @($manualDns | Where-Object { $_.Unknown } | ForEach-Object { $_.Alias })
         $where = @()
@@ -1790,14 +1883,16 @@ function Show-WinForgeNetworkInfo {
     $final = $null
 
     try {
-        $activeAdapters = @(Get-NetAdapter -ErrorAction Stop | Where-Object { $_.Status -eq "Up" })
+        $activeAdapters = @(Invoke-WinForgeNetQuery -Name "Get-NetAdapter" | Where-Object { $_.Status -eq "Up" })
 
         # A configuração IP pode falhar por uma interface só (uma VPN ou um adaptador virtual sem DNS): os adaptadores, o
         # Wi-Fi e o proxy aparecem mesmo assim, e as seções dizem que o IP não pôde ser lido.
         $ipUnreadable = $false
 
         try {
-            $ipConfigurations = @(Get-NetIPConfiguration -ErrorAction Stop | Where-Object { $_.IPv4Address -or $_.IPv6Address })
+            # Sem -AsJob (é uma função, e não um comando do WMI): roda direto, depois da consulta dos adaptadores, que
+            # tem prazo, e não roda quando uma consulta acabou de ficar sem resposta.
+            $ipConfigurations = @(Invoke-WinForgeNetQuery -Name "Get-NetIPConfiguration" | Where-Object { $_.IPv4Address -or $_.IPv6Address })
         }
         catch {
             $ipConfigurations = @()
@@ -1810,7 +1905,7 @@ function Show-WinForgeNetworkInfo {
         $wifiNeedsLocation = $false
 
         if ($activeAdapters.Count -gt 0) {
-            try { $profiles = @(Get-NetConnectionProfile -ErrorAction Stop) } catch { $profiles = @() }
+            try { $profiles = @(Invoke-WinForgeNetQuery -Name "Get-NetConnectionProfile") } catch { $profiles = @() }
 
             try {
                 $wlan = Invoke-WinForgeCapture -FilePath "netsh" -Arguments @("wlan", "show", "interfaces")
@@ -1953,8 +2048,10 @@ function Write-WinForgeNetworkConfig {
     # Cada família só com os endereços dela (um IPv4 nunca na linha do IPv6), e o provedor quando é um conhecido ("1.1.1.1,
     # 1.0.0.1 (Cloudflare)"): depois de uma troca pelo WinForge, a pessoa reconhece o que escolheu.
     foreach ($family in @(@{ Name = "IPv4"; Label = (Get-WinForgeText 'DNS IPv4') }, @{ Name = "IPv6"; Label = (Get-WinForgeText 'DNS IPv6') })) {
+        try { $read = @(Invoke-WinForgeNetQuery -Name "Get-DnsClientServerAddress" -Parameters @{ InterfaceIndex = $index; AddressFamily = $family.Name }) } catch { $read = @() }
+
         $servers = @(
-            Get-DnsClientServerAddress -InterfaceIndex $index -AddressFamily $family.Name -ErrorAction SilentlyContinue |
+            $read |
             ForEach-Object { $_.ServerAddresses } |
             Where-Object { $_ -and (([string]$_).Contains(":") -eq ($family.Name -eq "IPv6")) -and -not (Test-WinForgeDnsPlaceholder -Address $_) } |
             Select-Object -Unique

@@ -1,4 +1,7 @@
-﻿# O próprio WinForge no Windows: ícone, identidade na barra de tarefas e os atalhos (.lnk) que abrem a janela.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# O próprio WinForge no Windows: ícone, identidade na barra de tarefas e os atalhos (.lnk) que abrem a janela.
 # O trabalho de baixo nível (COM e API do shell) fica em Shell.psm1; aqui estão as decisões: o que o atalho executa,
 # qual ícone usa e onde é criado.
 
@@ -68,17 +71,25 @@ function Get-WinForgeIconPath {
 
 
 function Get-WinForgePowerShellPath {
-    # O Windows PowerShell 5.1: o mesmo que os arquivos .cmd usam e que existe em todo Windows 10/11.
-    if (-not [string]::IsNullOrEmpty($env:SystemRoot)) {
-        $path = $env:SystemRoot
-        foreach ($part in "System32", "WindowsPowerShell", "v1.0", "powershell.exe") {
-            $path = Join-Path $path $part
-        }
+    <#
+    O Windows PowerShell 5.1: o mesmo que os arquivos .cmd usam e que existe em todo Windows 10/11. Pela System32 que o
+    próprio Windows informa (Get-WinForgeSystemDirectory), e não pela variável SystemRoot: uma variável da conta
+    (HKCU\Environment, que qualquer programa dela grava sem pedir Administrador) troca a SystemRoot também no WinForge
+    elevado, e este caminho é o do que roda como Administrador (o instalador da atualização, a desinstalação gravada em
+    Aplicativos instalados), o do atalho e o do monitor. Só sem a resposta do Windows (fora dele, nos testes), a variável;
+    sem o arquivo, o PowerShell que está rodando ($PSHOME) e, por último, o nome.
+    #>
+    $system = ([string](Get-WinForgeSystemDirectory)).Trim().TrimEnd("\")
+    $folder = $(if ($system -match '^[A-Za-z]:\\') { $system } elseif (-not [string]::IsNullOrEmpty($env:SystemRoot)) { [System.IO.Path]::Combine($env:SystemRoot, "System32") } else { "" })
 
-        if (Test-Path -LiteralPath $path -PathType Leaf) {
-            return $path
-        }
+    # Path.Combine, e não Join-Path: uma unidade que não existe vira "sem o arquivo", e não um erro.
+    if ($folder) {
+        $path = [System.IO.Path]::Combine($folder, "WindowsPowerShell", "v1.0", "powershell.exe")
+        if (Test-Path -LiteralPath $path -PathType Leaf) { return $path }
     }
+
+    $own = [System.IO.Path]::Combine($PSHOME, "powershell.exe")
+    if (Test-Path -LiteralPath $own -PathType Leaf) { return $own }
 
     return "powershell.exe"
 }
@@ -666,6 +677,18 @@ function Read-WinForgeShortcutCached {
 }
 
 
+function Test-WinForgeAccountMismatch {
+    <#
+    Se o WinForge está aberto com a conta de outro Administrador (Test-WinForgeUserContextMismatch), perguntado uma vez
+    por processo: a conta da janela não muda enquanto ela está aberta. O resumo de Sobre o WinForge, o destaque de Criar
+    atalho e Versão e pastas fazem a mesma pergunta.
+    #>
+    if ($null -eq $script:WinForgeAccountMismatch) { $script:WinForgeAccountMismatch = [bool](Test-WinForgeUserContextMismatch) }
+
+    return [bool]$script:WinForgeAccountMismatch
+}
+
+
 function Test-WinForgeAppShortcutNeeded {
     <#
     Se a página Sobre o WinForge põe Criar atalho em destaque: falta o atalho desta pasta (desta conta ou do instalador),
@@ -675,9 +698,7 @@ function Test-WinForgeAppShortcutNeeded {
     antes.
     #>
     try {
-        # A mesma consulta do resumo do alto (Get-WinForgeAboutPageStatus): a conta da janela não muda enquanto ela está aberta.
-        if ($null -eq $script:WinForgeAccountMismatch) { $script:WinForgeAccountMismatch = [bool](Test-WinForgeUserContextMismatch) }
-        if ($script:WinForgeAccountMismatch) { return $false }
+        if (Test-WinForgeAccountMismatch) { return $false }
 
         $places = @(Get-WinForgeShortcutState -Identity)
     }
@@ -779,7 +800,20 @@ function Show-WinForgeAbout {
         Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'O arquivo assets\WinForge.ico não foi encontrado; os atalhos usam o ícone do PowerShell.')
     }
 
-    foreach ($place in @(Get-WinForgeShortcutState -Identity)) {
+    # Com a conta de outro Administrador, a Área de Trabalho e o Menu Iniciar seriam os dessa conta, onde Criar atalho não
+    # grava (o resumo da página também tira a linha do atalho): os atalhos dela nem são lidos.
+    $places = @()
+    $mismatch = $false
+    try { $mismatch = Test-WinForgeAccountMismatch } catch { Write-Verbose "Conta: $($_.Exception.Message)" }
+
+    if ($mismatch) {
+        Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'O WinForge está aberto com a conta de outro Administrador: a Área de Trabalho e o Menu Iniciar seriam os dessa conta.')
+    }
+    else {
+        $places = @(Get-WinForgeShortcutState -Identity)
+    }
+
+    foreach ($place in $places) {
         $text = $(if (-not $place.Exists) { (Get-WinForgeText 'Sem atalho') } elseif ($place.Common) { (Get-WinForgeText 'Atalho do instalador, para todos os usuários') } elseif (-not $place.Current) { (Get-WinForgeText 'Atalho de outra pasta do WinForge; crie de novo') } elseif ($place.Outdated) { (Get-WinForgeText 'Atalho precisa ser atualizado; crie de novo') } else { (Get-WinForgeText 'Atalho criado') })
         Write-WinForgeKeyValue -Label $place.Label -Value $text
     }
@@ -859,11 +893,9 @@ function Get-WinForgeAboutPageStatus {
         $rows += [PSCustomObject]@{ Label = (Get-WinForgeText 'Versão'); Text = (Get-WinForgeText 'não foi possível ler'); Level = "Muted" }
     }
 
-    # Uma consulta só por processo: a conta da janela não muda enquanto ela está aberta.
     $mismatch = $false
     try {
-        if ($null -eq $script:WinForgeAccountMismatch) { $script:WinForgeAccountMismatch = [bool](Test-WinForgeUserContextMismatch) }
-        $mismatch = [bool]$script:WinForgeAccountMismatch
+        $mismatch = Test-WinForgeAccountMismatch
     }
     catch {
         Write-Verbose "Conta: $($_.Exception.Message)"

@@ -1,4 +1,7 @@
-﻿# Ponte entre os módulos do WinForge (que usam Write-Host, Read-Host e programas nativos) e a interface gráfica.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Ponte entre os módulos do WinForge (que usam Write-Host, Read-Host e programas nativos) e a interface gráfica.
 # As ações rodam num runspace próprio com um "host" personalizado: toda a saída vai para uma fila lida pela janela
 # e toda pergunta vira um pedido (botões ou caixa de texto) respondido pelo usuário. Nenhum console é aberto.
 
@@ -1676,7 +1679,7 @@ function Get-WinForgeRunView {
         }
 
         # O título que a ação deu ao resultado ("3 ameaças pedem ação") e a cor que ele pede: uma ameaça pendente é
-        # vermelha mesmo com a verificação concluída. O botão do próximo passo só vale para um fim normal.
+        # vermelha mesmo com a verificação concluída.
         if ($headline -and $kind -in @("Ok", "Warning", "Failed", "Skipped")) {
             $view.StatusText = $headline
             $view.BannerTitle = $headline
@@ -1688,9 +1691,15 @@ function Get-WinForgeRunView {
                 $view.Notify = $true
             }
 
+            $view.HideSummary = [bool](Get-WinForgeJsonValue -Object $Outcome -Name "HideSummary" -Default $false)
+        }
+
+        # O botão do próximo passo vale para um fim normal, com ou sem título próprio: dentro do bloco acima, o botão das
+        # faixas sem título (o disco cheio, os dispositivos com problema, os eventos sérios, a Lixeira e o registro numa
+        # ressalva) nunca aparecia.
+        if ($kind -in @("Ok", "Warning", "Failed", "Skipped")) {
             $view.Next = [string](Get-WinForgeJsonValue -Object $Outcome -Name "Next" -Default "")
             $view.NextLabel = [string](Get-WinForgeJsonValue -Object $Outcome -Name "NextLabel" -Default "")
-            $view.HideSummary = [bool](Get-WinForgeJsonValue -Object $Outcome -Name "HideSummary" -Default $false)
         }
 
         if ($view.ShowBanner -and $reboot) {

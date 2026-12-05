@@ -1,4 +1,7 @@
-﻿# Limpeza do registro: remove só referências quebradas, isto é, entradas que apontam para arquivos que não existem mais
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Limpeza do registro: remove só referências quebradas, isto é, entradas que apontam para arquivos que não existem mais
 # (programas desinstalados que deixaram a entrada para trás, atalhos de inicialização para um .exe apagado...).
 #
 # É uma limpeza conservadora de propósito. Nada é removido sem backup (um .reg das chaves inteiras e um .json dos valores

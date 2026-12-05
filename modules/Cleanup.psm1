@@ -1,4 +1,7 @@
-﻿# Limpeza: temporários, Lixeira, Downloads e componentes do Windows.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Limpeza: temporários, Lixeira, Downloads e componentes do Windows.
 # Toda exclusão passa por Remove-WinForgeItem, que nunca segue atalhos de pasta (junções e links simbólicos).
 
 $script:WinForgeProgressStopwatch = $null
@@ -325,26 +328,79 @@ function Get-WinForgeFolderListing {
     Lista o primeiro nível de uma pasta. Readable = $false quando o Windows não deixa listar (sem permissão, caminho em
     uso): nesse caso não dá para saber se a pasta está vazia, e quem chama não pode dizer "nada para limpar".
     -ExcludeShellMetadata deixa de fora desktop.ini e Thumbs.db.
+    -Cleanup: a listagem de uma limpeza. Numa pasta que outras contas do PC alteram (Test-WinForgeSharedFolder, como a
+    Temp do Windows), só entra o que sai sem entrar em outra pasta: os arquivos, os atalhos de pasta e as pastas vazias.
+    As outras pastas ficam de fora (KeptFolders conta quantas), Shared fica verdadeiro, e quem apaga usa
+    Remove-WinForgeSharedItem.
     #>
     param (
         [Parameter(Mandatory)]
         [string]$Path,
 
-        [switch]$ExcludeShellMetadata
+        [switch]$ExcludeShellMetadata,
+
+        [switch]$Cleanup
     )
 
     try {
         $items = @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop)
     }
     catch {
-        return [PSCustomObject]@{ Path = $Path; Readable = $false; Reason = $_.Exception.Message; Items = @() }
+        return [PSCustomObject]@{ Path = $Path; Readable = $false; Reason = $_.Exception.Message; Items = @(); Shared = $false; KeptFolders = 0 }
     }
 
     if ($ExcludeShellMetadata) {
         $items = @($items | Where-Object { -not (Test-WinForgeShellMetadata -Item $_) })
     }
 
-    return [PSCustomObject]@{ Path = $Path; Readable = $true; Reason = ""; Items = $items }
+    $shared = $false
+    $kept = 0
+
+    if ($Cleanup -and (Test-WinForgeSharedFolder -Path $Path)) {
+        $shared = $true
+        $link = [System.IO.FileAttributes]::ReparsePoint
+
+        $items = @(
+            foreach ($item in $items) {
+                if (-not $item.PSIsContainer -or ($item.Attributes -band $link) -ne 0 -or (Test-WinForgeFolderEmpty -Path $item.FullName)) { $item }
+                else { $kept++ }
+            }
+        )
+    }
+
+    return [PSCustomObject]@{ Path = $Path; Readable = $true; Reason = ""; Items = $items; Shared = $shared; KeptFolders = $kept }
+}
+
+
+function Test-WinForgeFolderEmpty {
+    # Se a pasta não tem nada dentro. Sem conseguir ler, não está vazia (e fica).
+    param ([Parameter(Mandatory)][string]$Path)
+
+    try {
+        $enumerator = [System.IO.Directory]::EnumerateFileSystemEntries($Path).GetEnumerator()
+
+        try { return (-not $enumerator.MoveNext()) }
+        finally { $enumerator.Dispose() }
+    }
+    catch {
+        return $false
+    }
+}
+
+
+function Remove-WinForgeSharedItem {
+    <#
+    Apaga um item direto de uma pasta que outras contas do PC alteram (Get-WinForgeFolderListing -Cleanup): o arquivo, o
+    atalho de pasta (sai só o atalho) ou a pasta vazia, sem nunca entrar numa pasta. Se a pasta deixou de estar vazia, ou
+    o arquivo virou uma pasta, o Windows recusa e o item fica. O "somente leitura" de um arquivo não é tirado: ele pode ser
+    um segundo nome (link) de um arquivo do sistema, e o atributo é do arquivo, não do nome.
+    #>
+    param ([Parameter(Mandatory)][string]$Path)
+
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+
+    # Sem argumento, o Delete de uma pasta não apaga o que estiver dentro.
+    $item.Delete()
 }
 
 
@@ -439,15 +495,18 @@ function Measure-WinForgeFolderItems {
 
 
 function Get-WinForgeFolderSize {
-    # Tamanho da pasta, ou $null quando ela não pôde ser lida (que é diferente de uma pasta vazia, que vale 0).
+    # Tamanho da pasta, ou $null quando ela não pôde ser lida (que é diferente de uma pasta vazia, que vale 0). -Cleanup:
+    # só o que uma limpeza tira dela (Get-WinForgeFolderListing -Cleanup).
     param (
         [Parameter(Mandatory)]
         [string]$Path,
 
-        [switch]$ExcludeShellMetadata
+        [switch]$ExcludeShellMetadata,
+
+        [switch]$Cleanup
     )
 
-    $listing = Get-WinForgeFolderListing -Path $Path -ExcludeShellMetadata:$ExcludeShellMetadata
+    $listing = Get-WinForgeFolderListing -Path $Path -ExcludeShellMetadata:$ExcludeShellMetadata -Cleanup:$Cleanup
 
     if (-not $listing.Readable) {
         return $null
@@ -479,17 +538,24 @@ function Clear-WinForgeFolderContents {
         [object[]]$Entries,
 
         # Itens com atividade mais recente que isto (em horas) ficam, e são contados em Recent. 0 = sem limite.
-        [int]$MinAgeHours = 0
+        [int]$MinAgeHours = 0,
+
+        # Entries veio de uma listagem compartilhada (Get-WinForgeFolderListing -Cleanup): cada item sai sem entrar em
+        # pasta nenhuma (Remove-WinForgeSharedItem), e KeptFolders são as pastas que ficaram de fora dela.
+        [switch]$Shared,
+        [int]$KeptFolders = 0
     )
 
     if (-not $PSBoundParameters.ContainsKey("Entries")) {
-        $listing = Get-WinForgeFolderListing -Path $Path
+        $listing = Get-WinForgeFolderListing -Path $Path -Cleanup
 
         if (-not $listing.Readable) {
             throw (Get-WinForgeText 'Não foi possível ler a pasta: {0}' "$($listing.Reason)")
         }
 
         $Entries = @(Measure-WinForgeFolderItems -Items $listing.Items)
+        $Shared = [bool]$listing.Shared
+        $KeptFolders = [int]$listing.KeptFolders
     }
 
     $recent = 0
@@ -513,7 +579,9 @@ function Clear-WinForgeFolderContents {
         Write-WinForgeCleanupProgress -Activity $Activity -Current $position -Total $total
 
         try {
-            Remove-WinForgeItem -Path $entry.Path
+            if ($Shared) { Remove-WinForgeSharedItem -Path $entry.Path }
+            else { Remove-WinForgeItem -Path $entry.Path }
+
             $removed++
             $freed += [int64]$entry.SizeBytes
         }
@@ -533,11 +601,12 @@ function Clear-WinForgeFolderContents {
     Write-WinForgeCleanupProgress -Activity $Activity -Current 0 -Total 0 -Completed
 
     return [PSCustomObject]@{
-        Removed    = $removed
-        Skipped    = $skipped
-        Recent     = $recent
-        SizeBefore = $sizeBefore
-        Freed      = $freed
+        Removed     = $removed
+        Skipped     = $skipped
+        Recent      = $recent
+        SizeBefore  = $sizeBefore
+        Freed       = $freed
+        KeptFolders = $KeptFolders
     }
 }
 
@@ -657,6 +726,80 @@ function Get-WinForgePathRelation {
 }
 
 
+function Get-WinForgeTrustedSids {
+    # As contas de confiança para o que o WinForge apaga: o SYSTEM, os serviços do Windows (LocalService e NetworkService),
+    # os Administradores, o TrustedInstaller e a conta em uso.
+    $sids = @("S-1-5-18", "S-1-5-19", "S-1-5-20", "S-1-5-32-544", "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464")
+
+    try { $sids += [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value } catch { Write-Verbose "Conta em uso: $($_.Exception.Message)" }
+
+    return $sids
+}
+
+
+function Test-WinForgeSharedFolder {
+    <#
+    Se outras contas do PC podem criar, apagar ou trocar o que fica numa pasta: a dona dela, ou alguém com permissão de
+    gravar ali, é uma conta além das de confiança (Get-WinForgeTrustedSids). A pasta Temp do Windows é assim: qualquer
+    conta cria arquivos e pastas nela, e é dona do que criou.
+    Apagar o que está dentro das pastas de uma pasta assim não é seguro: entre ler uma pasta e apagar o que estava nela,
+    a outra conta troca a pasta por um atalho de pasta (junção), e a exclusão, com os direitos do WinForge, alcança o que
+    ela não poderia apagar (C:\Config.Msi é o caminho conhecido para virar SYSTEM). Conferir antes não resolve: a troca
+    vem logo depois da conferência. Por isso a limpeza dessas pastas só tira o que está direto nelas
+    (Get-WinForgeFolderListing -Cleanup).
+    O perfil da conta em uso não é conferido (só ela e o sistema gravam ali). Sem conseguir ler as permissões, a pasta
+    vale como compartilhada.
+    #>
+    param ([AllowEmptyString()][string]$Path)
+
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $true }
+    if ((Get-WinForgePathRelation -Path $Path -Other $env:USERPROFILE) -in @("Same", "Inside")) { return $false }
+
+    $trusted = @(Get-WinForgeTrustedSids)
+
+    # Criar arquivos e pastas, apagar o que está dentro, os atributos (é por eles que uma pasta vira atalho), apagar,
+    # mudar as permissões, tomar posse, e os genéricos de tudo e de gravação.
+    $writeMask = [int64](0x2 -bor 0x4 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000)
+
+    try {
+        $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+        $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier])
+
+        if ($null -eq $owner -or $trusted -notcontains [string]$owner.Value) { return $true }
+
+        foreach ($rule in @($acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]))) {
+            if ([string]$rule.AccessControlType -ne "Allow") { continue }
+
+            $sid = [string]$rule.IdentityReference.Value
+
+            # CREATOR OWNER (S-1-3-0) é o modelo do que alguém cria ali: só vale para quem já pôde criar por outra regra.
+            if ($sid -eq "S-1-3-0" -or $trusted -contains $sid) { continue }
+            if (([int64]$rule.FileSystemRights -band $writeMask) -ne 0) { return $true }
+        }
+
+        return $false
+    }
+    catch {
+        return $true
+    }
+}
+
+
+function Test-WinForgeTrustedOwner {
+    # Se a dona do arquivo ou da pasta é uma conta de confiança (Get-WinForgeTrustedSids). Sem conseguir ler, não é.
+    param ([Parameter(Mandatory)][string]$Path)
+
+    try {
+        $owner = (Get-Acl -LiteralPath $Path -ErrorAction Stop).GetOwner([System.Security.Principal.SecurityIdentifier])
+
+        return ($null -ne $owner -and @(Get-WinForgeTrustedSids) -contains [string]$owner.Value)
+    }
+    catch {
+        return $false
+    }
+}
+
+
 function Test-WinForgeOneDrivePath {
     # Se o caminho é a pasta do OneDrive (pessoal ou corporativo) ou fica dentro dela: o que muda ali muda em todos os PCs
     # da pessoa, e o que falta neste PC pode existir em outro.
@@ -736,6 +879,18 @@ function Test-WinForgeTempFolderSafe {
     }
 
     if ($RequireTempName) {
+        # Dentro do Windows, só a própria Temp do Windows (C:\Windows\WinSxS\Temp, por exemplo, é da manutenção do
+        # Windows); dentro dos programas e dos dados deles (Arquivos de Programas, ProgramData), nenhuma.
+        $windowsRoot = $(if (-not [string]::IsNullOrWhiteSpace($env:WINDIR)) { $env:WINDIR } else { $env:SystemRoot })
+
+        if ((Get-WinForgePathRelation -Path $full -Other $windowsRoot) -eq "Inside" -and (Get-WinForgePathRelation -Path $full -Other (Get-WinForgeWindowsTempPath)) -ne "Same") {
+            return $false
+        }
+
+        foreach ($programs in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432, $env:ProgramData)) {
+            if ((Get-WinForgePathRelation -Path $full -Other $programs) -eq "Inside") { return $false }
+        }
+
         $tempNames = @("Temp", "Tmp")
         $leaf = [IO.Path]::GetFileName($full)
         $parentLeaf = ""
@@ -752,12 +907,30 @@ function Test-WinForgeTempFolderSafe {
 }
 
 
+function Test-WinForgeSystemDataPath {
+    <#
+    Se o caminho é, contém ou fica dentro de uma pasta do Windows, dos programas (Arquivos de Programas e ProgramData) ou
+    dos dados dos programas (AppData Local e Roaming). Uma pasta da pessoa (a Downloads, a dos duplicados) num desses
+    lugares levaria a limpeza a arquivos do sistema e dos programas.
+    #>
+    param ([AllowEmptyString()][string]$Path)
+
+    foreach ($protected in @($env:WINDIR, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432, $env:ProgramData, $env:LOCALAPPDATA, $env:APPDATA)) {
+        if ((Get-WinForgePathRelation -Path $Path -Other $protected) -ne "None") { return $true }
+    }
+
+    return $false
+}
+
+
 function Test-WinForgeDownloadsFolderSafe {
     <#
-    A trava da pasta Downloads: a geral (raiz do disco, perfil, Windows, programas) e, além dela, nada que seja ou
-    contenha outra pasta pessoal. O Windows deixa redirecionar Downloads para qualquer lugar; apontando para Documentos,
-    para a Área de Trabalho ou para a raiz do OneDrive, "Tudo" limparia essas pastas. Ficar DENTRO de outra pasta
-    pessoal (Documentos\Downloads) não é problema: o que se limpa é só o conteúdo da própria Downloads.
+    A trava da pasta Downloads: a geral (raiz do disco, perfil e o que contém o Windows ou os programas), nada dentro do
+    Windows, dos programas ou dos dados deles (Test-WinForgeSystemDataPath: a Downloads levada para C:\Windows\System32
+    apagaria arquivos do sistema com o WinForge como Administrador) e nada que seja ou contenha outra pasta pessoal. O
+    Windows deixa redirecionar Downloads para qualquer lugar; apontando para Documentos, para a Área de Trabalho ou para a
+    raiz do OneDrive, "Tudo" limparia essas pastas. Ficar DENTRO de outra pasta pessoal (Documentos\Downloads) não é
+    problema: o que se limpa é só o conteúdo da própria Downloads.
     #>
     param (
         [string]$Path,
@@ -766,7 +939,7 @@ function Test-WinForgeDownloadsFolderSafe {
         [string[]]$PersonalFolders = @(Get-WinForgePersonalFolders -ExcludeDownloads)
     )
 
-    if (-not (Test-WinForgeCleanupTargetSafe -Path $Path)) {
+    if (-not (Test-WinForgeCleanupTargetSafe -Path $Path) -or (Test-WinForgeSystemDataPath -Path $Path)) {
         return $false
     }
 
@@ -831,7 +1004,7 @@ function Invoke-WinForgeFolderCleanup {
             $result = New-WinForgeResult -Kind Skipped -Detail (Get-WinForgeText 'pasta não encontrada') -Data @{ FreedBytes = [int64]0 }
         }
         else {
-            $listing = Get-WinForgeFolderListing -Path $Path
+            $listing = Get-WinForgeFolderListing -Path $Path -Cleanup
 
             if (-not $listing.Readable) {
                 # Sem conseguir listar, "vazia" seria um palpite: a pasta pode estar cheia e só não ser permitida.
@@ -855,6 +1028,7 @@ function Invoke-WinForgeFolderCleanup {
                 Write-WinForgeKeyValue -Label (Get-WinForgeText 'Itens a limpar') -Value (Format-WinForgeNumber -Value @($entries).Count)
                 Write-WinForgeKeyValue -Label (Get-WinForgeText 'Tamanho estimado') -Value (Format-WinForgeBytes -Bytes $totalBytes)
                 if ($recent -gt 0) { Write-WinForgeKeyValue -Label (Get-WinForgeText 'Ficam (recentes)') -Value (Get-WinForgeText '{0} de menos de {1}' "$(Format-WinForgeCount -Count $recent -One (Get-WinForgeText 'item') -Many (Get-WinForgeText 'itens'))" "$(Get-WinForgeMinAgeText -Hours $MinAgeHours)") }
+                Write-WinForgeSharedFolderNote -KeptFolders ([int]$listing.KeptFolders)
                 Write-Host ""
 
                 if (@($entries).Count -eq 0) {
@@ -866,7 +1040,7 @@ function Invoke-WinForgeFolderCleanup {
                     # O andamento vai na barra de progresso (Clear-WinForgeFolderContents); uma linha "Limpando..."
                     # ficaria no resumo como se a limpeza ainda estivesse em curso. Os recentes, que ficam, já foram
                     # contados acima ("Ficam (recentes)").
-                    $outcome = Clear-WinForgeFolderContents -Path $Path -Activity $Title -Entries @($entries)
+                    $outcome = Clear-WinForgeFolderContents -Path $Path -Activity $Title -Entries @($entries) -Shared:([bool]$listing.Shared) -KeptFolders ([int]$listing.KeptFolders)
 
                     # Itens em uso são esperados; mas se NADA saiu, a limpeza não aconteceu e "concluída" seria mentira.
                     $nothingRemoved = ($outcome.Removed -eq 0 -and $outcome.Skipped -gt 0)
@@ -911,6 +1085,20 @@ function Invoke-WinForgeFolderCleanup {
     Exit-WinForgeAction -Embedded -Result $result
 
     return $result
+}
+
+
+function Write-WinForgeSharedFolderNote {
+    # As pastas que ficaram de fora de uma pasta que outras contas do PC alteram (Get-WinForgeFolderListing -Cleanup): a
+    # linha "Ficam (pastas)" e o porquê. Nada quando nenhuma ficou.
+    param ([int]$KeptFolders = 0)
+
+    if ($KeptFolders -le 0) { return }
+
+    $folders = Format-WinForgeCount -Count $KeptFolders -One (Get-WinForgeText 'pasta') -Many (Get-WinForgeText 'pastas')
+
+    Write-WinForgeKeyValue -Label (Get-WinForgeText 'Ficam (pastas)') -Value $folders
+    Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Outras contas do PC também gravam nesta pasta: por segurança, só saem os arquivos soltos e as pastas vazias. Ficam de fora: {0}.' "$folders")
 }
 
 
@@ -1254,7 +1442,7 @@ function Measure-WinForgeTempCleanup {
         if (-not (Test-WinForgeTempFolderSafe -Path $path -RequireTempName)) { continue }
         if (-not (Test-Path -LiteralPath $path -PathType Container)) { continue }
 
-        $listing = Get-WinForgeFolderListing -Path $path
+        $listing = Get-WinForgeFolderListing -Path $path -Cleanup
 
         if (-not $listing.Readable) {
             $unknown = $true
@@ -1573,11 +1761,16 @@ function Show-WinForgeDownloadsPreview {
 
     foreach ($entry in @($Selected | Sort-Object SizeBytes -Descending | Select-Object -First $Top)) {
         $nameText = [string]$entry.Name
-        if ($entry.IsDirectory) { $nameText += [IO.Path]::DirectorySeparatorChar }
+        $suffix = $(if ($entry.IsDirectory) { [string][IO.Path]::DirectorySeparatorChar } else { "" })
 
-        if ($nameText.Length -gt 50) {
-            $nameText = $nameText.Substring(0, 47) + "..."
+        # Até 50 letras com a barra das pastas; o corte não parte um emoji (um par de UTF-16) ao meio.
+        if (($nameText.Length + $suffix.Length) -gt 50) {
+            $cut = 47 - $suffix.Length
+            if ([char]::IsHighSurrogate($nameText[$cut - 1])) { $cut-- }
+            $nameText = $nameText.Substring(0, $cut) + "..."
         }
+
+        $nameText += $suffix
 
         Write-WinForgeKeyValue -Label $nameText -Value "$(Format-WinForgeBytes -Bytes $entry.SizeBytes -ZeroText '0 B') · $(Format-WinForgeDateTime -When $entry.LastActivity -Pattern 'dd/MM/yyyy')"
     }
@@ -1604,8 +1797,8 @@ function Test-WinForgeItemInUse {
     $files = New-Object "System.Collections.Generic.List[string]"
 
     # Um arquivo só na nuvem (OneDrive com arquivos sob demanda) não está aberto aqui; abri-lo para conferir faria o
-    # Windows baixá-lo inteiro. Offline (0x1000) e RecallOnDataAccess (0x400000) marcam esses arquivos.
-    $cloudOnly = 0x1000 -bor 0x400000
+    # Windows baixá-lo inteiro.
+    $cloudOnly = Get-WinForgeCloudOnlyAttributeMask
 
     if ($IsDirectory) {
         # Um atalho de pasta (junção ou link simbólico) sai como atalho, sem tocar no destino: o que está aberto lá não
@@ -1692,7 +1885,7 @@ function Clear-WinForgeDownloads {
         # o perfil ou para outra pasta pessoal (Documentos, a raiz do OneDrive), "Tudo" apagaria muito mais que downloads.
         elseif (-not (Test-WinForgeDownloadsFolderSafe -Path $downloadsPath)) {
             Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Pasta recusada por segurança: {0}' "$downloadsPath")
-            Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Ela é uma raiz de disco, contém o seu perfil ou outra pasta pessoal. Confira onde a pasta Downloads está definida.')
+            Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Ela é uma raiz de disco, fica no Windows ou nos programas, ou contém o seu perfil ou outra pasta pessoal. Confira onde a pasta Downloads está definida.')
             $result = New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'pasta recusada por segurança')
         }
         else {
@@ -2440,7 +2633,7 @@ function Measure-WinForgeCleanupTarget {
 
         if ($minAge -gt 0) {
             # Só o que a limpeza vai tirar: o recente fica, e prometer o tamanho dele seria prometer demais.
-            $listing = Get-WinForgeFolderListing -Path $path -ExcludeShellMetadata
+            $listing = Get-WinForgeFolderListing -Path $path -ExcludeShellMetadata -Cleanup
 
             if (-not $listing.Readable) { $unreadable++; continue }
 
@@ -2451,7 +2644,7 @@ function Measure-WinForgeCleanupTarget {
             continue
         }
 
-        $size = Get-WinForgeFolderSize -Path $path -ExcludeShellMetadata
+        $size = Get-WinForgeFolderSize -Path $path -ExcludeShellMetadata -Cleanup
 
         if ($null -eq $size) { $unreadable++ } else { $total += $size }
     }
@@ -2475,7 +2668,11 @@ function Measure-WinForgeCleanupTarget {
 
 
 function Get-WinForgeUserFolderSizes {
-    # As pastas de primeiro nível do perfil do usuário com o tamanho de cada uma, da maior para a menor.
+    <#
+    As pastas de primeiro nível do perfil do usuário, da que mais ocupa o disco para a que menos: Size é o que está neste
+    disco, e Cloud, o que está só na nuvem (o OneDrive com arquivos sob demanda mostra o tamanho da nuvem inteira, mas no
+    disco quase nada; contado pelo tamanho, ele aparecia como a maior pasta do perfil).
+    #>
     param (
         [string]$ProfilePath = $env:USERPROFILE,
 
@@ -2497,7 +2694,8 @@ function Get-WinForgeUserFolderSizes {
         foreach ($folder in $folders) {
             $position++
             Write-Progress -Activity $activity -Status (Get-WinForgeText '{0} ({1} de {2})' "$($folder.Name)" "$position" "$($folders.Count)") -PercentComplete ([int](($position - 1) * 100 / $folders.Count))
-            [PSCustomObject]@{ Name = $folder.Name; Path = $folder.FullName; Size = [int64](Get-WinForgePathStats -Path $folder.FullName).Size }
+            $stats = Get-WinForgePathStats -Path $folder.FullName
+            [PSCustomObject]@{ Name = $folder.Name; Path = $folder.FullName; Size = [int64]$stats.Local; Cloud = [int64]$stats.Size - [int64]$stats.Local }
         }
     )
 
@@ -2657,7 +2855,7 @@ function Show-WinForgeSpaceAnalysis {
         Write-WinForgeSection -Title (Get-WinForgeText 'Maiores pastas do seu perfil')
 
         $folders = @(Get-WinForgeUserFolderSizes)
-        $filled = @($folders | Where-Object { $_.Size -gt 0 })
+        $filled = @($folders | Where-Object { $_.Size -gt 0 -or [int64](Get-WinForgeJsonValue -Object $_ -Name "Cloud" -Default 0) -gt 0 })
 
         if ($folders.Count -eq 0) {
             Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Não foi possível ler as pastas do perfil.')
@@ -2666,8 +2864,22 @@ function Show-WinForgeSpaceAnalysis {
             Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'As pastas do perfil estão vazias.')
         }
         else {
+            $inCloud = $false
+
             foreach ($folder in $filled) {
-                Write-WinForgeKeyValue -Label $folder.Name -Value (Format-WinForgeBytes -Bytes $folder.Size) -LabelWidth 36
+                $cloud = [int64](Get-WinForgeJsonValue -Object $folder -Name "Cloud" -Default 0)
+                $value = Format-WinForgeBytes -Bytes $folder.Size -ZeroText "0 B"
+
+                if ($cloud -gt 0) {
+                    $value = (Get-WinForgeText '{0} · mais {1} só na nuvem' "$value" "$(Format-WinForgeBytes -Bytes $cloud)")
+                    $inCloud = $true
+                }
+
+                Write-WinForgeKeyValue -Label $folder.Name -Value $value -LabelWidth 36
+            }
+
+            if ($inCloud) {
+                Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'O que está só na nuvem (arquivos do OneDrive sob demanda) não ocupa este disco e fica fora da conta.')
             }
         }
 
@@ -2949,6 +3161,7 @@ function Invoke-WinForgeCleanupTargets {
                 $targetFreed += [int64]$outcome.Freed
                 $removed += [int]$outcome.Removed
                 $skipped += [int]$outcome.Skipped
+                Write-WinForgeSharedFolderNote -KeptFolders ([int]$outcome.KeptFolders)
             }
             catch {
                 Write-WinForgeStatus -Type Error -Message "${path}: $($_.Exception.Message)"

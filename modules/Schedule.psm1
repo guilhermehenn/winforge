@@ -1,4 +1,7 @@
-﻿# Manutenção agendada: uma tarefa do Agendador de Tarefas do Windows que, uma vez por mês, faz só o que é seguro
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Manutenção agendada: uma tarefa do Agendador de Tarefas do Windows que, uma vez por mês, faz só o que é seguro
 # sem ninguém olhando (limpa os temporários do usuário com mais de 7 dias e salva um relatório). É opcional, começa
 # desligada e some com um clique.
 #
@@ -57,11 +60,12 @@ function Get-WinForgeHiddenPowerShellCommand {
         [Parameter(Mandatory)][string]$Arguments,
         [Parameter(Mandatory)][string]$WorkingDirectory,
         [int]$Build = (Get-WinForgeWindowsBuild),
-        [AllowEmptyString()][string]$SystemRoot = $env:SystemRoot
+        [AllowEmptyString()][string]$SystemRoot = (Get-WinForgeWindowsFolder)
     )
 
     $powershell = Get-WinForgePowerShellPath
-    $conhost = $(if (-not [string]::IsNullOrWhiteSpace($SystemRoot)) { Join-Path (Join-Path $SystemRoot "System32") "conhost.exe" } else { "" })
+    # Path.Combine, e não Join-Path: uma unidade que não existe vira "sem o conhost" (o PowerShell direto), e não um erro.
+    $conhost = $(if (-not [string]::IsNullOrWhiteSpace($SystemRoot)) { [System.IO.Path]::Combine($SystemRoot, "System32", "conhost.exe") } else { "" })
 
     if ($Build -ge 22000 -and $conhost -and (Test-Path -LiteralPath $conhost -PathType Leaf)) {
         return [PSCustomObject]@{
@@ -87,7 +91,7 @@ function Get-WinForgeScheduleCommand {
     param (
         [string]$Root = (Get-WinForgeAppRoot),
         [int]$Build = (Get-WinForgeWindowsBuild),
-        [AllowEmptyString()][string]$SystemRoot = $env:SystemRoot
+        [AllowEmptyString()][string]$SystemRoot = (Get-WinForgeWindowsFolder)
     )
 
     $script = Join-Path $Root "WinForge.Console.ps1"
@@ -855,6 +859,9 @@ function Show-WinForgeScheduledMaintenance {
 
         $status = Get-WinForgeScheduleStatus
         $recreate = ($status.Installed -and ($status.ScriptMissing -or $status.Stale))
+        # Desligada no Agendador (por alguém, ou por um programa de "otimização"): o Início manda para cá, e escolher o dia
+        # cria a tarefa de novo, ligada.
+        $relink = ($status.Installed -and -not $status.Enabled)
         $unknown = [bool]$status.QueryFailed
 
         if ($unknown) {
@@ -868,7 +875,8 @@ function Show-WinForgeScheduledMaintenance {
             $state = $(if (-not $status.Enabled) { (Get-WinForgeText 'Desligada no Agendador de Tarefas ({0})' "$when") } elseif ($status.ScriptMissing) { (Get-WinForgeText 'Ativa, mas a tarefa não vai funcionar ({0})' "$when") } else { (Get-WinForgeText 'Ativa ({0})' "$when") })
             Write-WinForgeKeyValue -Label (Get-WinForgeText 'Tarefa mensal') -Value $state -Level $(if (-not $status.Enabled -or $status.ScriptMissing) { "Warn" } else { "Normal" })
 
-            if ($null -ne $status.NextRun) {
+            # Desligada, ela não roda: uma data de próxima execução prometeria o que não vai acontecer.
+            if ($null -ne $status.NextRun -and $status.Enabled) {
                 Write-WinForgeKeyValue -Label (Get-WinForgeText 'Próxima execução') -Value (Format-WinForgeDateTime -When $status.NextRun)
             }
 
@@ -888,9 +896,7 @@ function Show-WinForgeScheduledMaintenance {
             if ($recreate) {
                 Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Para recriar a tarefa com esta pasta do WinForge, escolha o dia abaixo.')
             }
-            elseif (-not $status.Enabled) {
-                # Desligada no Agendador (por alguém, ou por um programa de "otimização"): escolher o dia cria a tarefa de
-                # novo, já ligada.
+            elseif ($relink) {
                 Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Para religar, escolha o dia abaixo: a tarefa é criada de novo, ligada.')
             }
             elseif ($status.ScriptPath -and -not $status.OtherUser) {
@@ -904,7 +910,9 @@ function Show-WinForgeScheduledMaintenance {
             }
         }
 
-        $lastRun = Get-WinForgeScheduledRun
+        # O registro do WinForge fica na pasta da conta que rodou a tarefa: o desta conta não diz nada da tarefa de outra
+        # (que pode até nunca ter rodado), e a linha vem só do Agendador.
+        $lastRun = $(if ($status.OtherUser) { $null } else { Get-WinForgeScheduledRun })
 
         # O registro do WinForge só existe quando o script chegou a rodar: uma execução que falhou antes disso (o script não
         # existe mais) só aparece no Agendador. Vale a mais nova; e o resultado do Agendador também vale quando diz que a
@@ -920,9 +928,17 @@ function Show-WinForgeScheduledMaintenance {
             Write-WinForgeKeyValue -Label (Get-WinForgeText 'Última execução') -Value "$(Format-WinForgeDateTime -When $status.LastRun), $(ConvertTo-WinForgeScheduleResultText -Code $status.LastResult)"
         }
         elseif ($null -ne $lastRun) {
-            $outcome = $(switch ($lastRun.Kind) { "Warning" { (Get-WinForgeText '; terminou com ressalvas') } "Failed" { (Get-WinForgeText '; não funcionou') } default { "" } })
+            $when = Format-WinForgeDateTime -When $lastRun.RunAt
+            $ago = Format-WinForgeRelativeTime -When $lastRun.RunAt
 
-            Write-WinForgeKeyValue -Label (Get-WinForgeText 'Última execução') -Value (Get-WinForgeText '{0} ({1}), liberou {2}{3}' "$(Format-WinForgeDateTime -When $lastRun.RunAt)" "$(Format-WinForgeRelativeTime -When $lastRun.RunAt)" "$(Format-WinForgeBytes -Bytes $lastRun.FreedBytes)" "$outcome")
+            # Uma execução em que nada funcionou não liberou nada: "liberou 0 B; não funcionou" diria as duas coisas.
+            if ([string]$lastRun.Kind -eq "Failed") {
+                Write-WinForgeKeyValue -Label (Get-WinForgeText 'Última execução') -Value (Get-WinForgeText '{0} ({1}); não funcionou' "$when" "$ago") -Level Warn
+            }
+            else {
+                $outcome = $(if ([string]$lastRun.Kind -eq "Warning") { (Get-WinForgeText '; terminou com ressalvas') } else { "" })
+                Write-WinForgeKeyValue -Label (Get-WinForgeText 'Última execução') -Value (Get-WinForgeText '{0} ({1}), liberou {2}{3}' "$when" "$ago" "$(Format-WinForgeBytes -Bytes $lastRun.FreedBytes)" "$outcome")
+            }
 
             if (-not [string]::IsNullOrWhiteSpace($lastRun.Report)) {
                 Write-WinForgeKeyValue -Label (Get-WinForgeText 'Relatório') -Value $lastRun.Report
@@ -942,11 +958,12 @@ function Show-WinForgeScheduledMaintenance {
 
             # O horário e o que acontece com o PC desligado estão na linha do alto: aqui, só o que muda de um dia a outro.
             $description = ""
-            if ($current) { $description = $(if ($recreate) { (Get-WinForgeText 'recria a tarefa com esta pasta do WinForge') } else { (Get-WinForgeText 'o dia de agora; escolher de novo recria a tarefa') }) }
+            if ($current) { $description = $(if ($recreate) { (Get-WinForgeText 'recria a tarefa com esta pasta do WinForge') } elseif ($relink) { (Get-WinForgeText 'liga a tarefa de novo, neste dia') } else { (Get-WinForgeText 'o dia de agora; escolher de novo recria a tarefa') }) }
 
             # Em destaque: o primeiro dia, quando não há tarefa; o dia atual (ou o primeiro, sem dia lido), quando a tarefa
-            # precisa ser recriada. Sem resposta do Agendador, não se sabe se há tarefa: nenhum dia em destaque.
-            $accent = ($day -eq $script:WinForgeScheduleDays[0] -and -not $unknown -and (-not $status.Installed -or ($recreate -and $null -eq $status.Day))) -or ($current -and $recreate)
+            # precisa ser recriada ou religada. Sem resposta do Agendador, não se sabe se há tarefa: nenhum dia em destaque.
+            $fix = ($recreate -or $relink)
+            $accent = ($day -eq $script:WinForgeScheduleDays[0] -and -not $unknown -and (-not $status.Installed -or ($fix -and $null -eq $status.Day))) -or ($current -and $fix)
 
             $options += @{
                 Key         = "D$day"
@@ -970,8 +987,9 @@ function Show-WinForgeScheduledMaintenance {
         # Mexer no agendamento de outra conta só com a confirmação, com Não como padrão.
         if ($choice -match '^D([0-9]+)$|^R$' -and $status.OtherUser) {
             $question = $(if ($choice -eq "R") { (Get-WinForgeText 'Remover o agendamento da conta {0}?' "$($status.Owner)") } else { (Get-WinForgeText 'Substituir o agendamento da conta {0} pelo seu?' "$($status.Owner)") })
+            $verb = $(if ($choice -eq "R") { (Get-WinForgeText 'Remover') } else { (Get-WinForgeText 'Substituir') })
 
-            if (-not (Confirm-WinForgeAction $question -DefaultKey N)) {
+            if (-not (Confirm-WinForgeAction $question -DefaultKey N -YesLabel $verb -NoLabel (Get-WinForgeText 'Cancelar'))) {
                 Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'O agendamento da conta {0} ficou como estava.' "$($status.Owner)")
                 $choice = "V"
             }
@@ -1321,15 +1339,17 @@ function Get-WinForgeLimitedRunProcess {
 
 function Stop-WinForgeLimitedRunProcess {
     # Encerra o script e o que ele abriu (o winget, o desinstalador): o Parar vale também para o que roda sem
-    # Administrador. Pelo taskkill do Windows, que segue a árvore de processos; sem ele, ao menos o script.
+    # Administrador. Pelo taskkill do Windows, que segue a árvore de processos; sem ele, ao menos o script. O WinForge
+    # elevado roda o taskkill: o caminho vem da pasta do Windows que ele mesmo informa (Get-WinForgeWindowsFolder), e não
+    # da variável SystemRoot, que um programa da conta troca sem pedir Administrador.
     param ([Parameter(Mandatory)]$Process)
 
     try {
         if ($Process.HasExited) { return }
 
-        $taskkill = $(if (-not [string]::IsNullOrWhiteSpace($env:SystemRoot)) { Join-Path (Join-Path $env:SystemRoot "System32") "taskkill.exe" } else { "" })
+        $taskkill = [System.IO.Path]::Combine((Get-WinForgeWindowsFolder), "System32", "taskkill.exe")
 
-        if ($taskkill -and (Test-Path -LiteralPath $taskkill -PathType Leaf)) {
+        if (Test-Path -LiteralPath $taskkill -PathType Leaf) {
             & $taskkill /PID ([string]$Process.Id) /T /F 2>&1 | Out-Null
         }
         else {

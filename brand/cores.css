@@ -1,0 +1,18 @@
+/* As cores da marca WinForge. As da janela (temas claro e escuro) ficam em modules/GuiDesign.psm1. */
+:root {
+  --wf-grafite: #17191F; /* Grafite */
+  --wf-bigorna: #F3F5F7; /* Branco bigorna */
+  --wf-forja: #F49367; /* Laranja forja */
+  --wf-brasa: #B9501E; /* Laranja brasa */
+  --wf-osso: #F1EEE7; /* Osso */
+  --wf-tinta: #1B1E1F; /* Tinta */
+  --wf-fundo-claro: #F5F6F6; /* Fundo claro */
+  --wf-fundo-escuro: #171A1C; /* Fundo escuro */
+
+  --wf-ok-claro: #0F7B0F; /* Tudo certo, no tema claro */
+  --wf-ok-escuro: #95D3AE; /* Tudo certo, no tema escuro */
+  --wf-atencao-claro: #9D5D00; /* Atenção, no tema claro */
+  --wf-atencao-escuro: #F2C462; /* Atenção, no tema escuro */
+  --wf-problema-claro: #C42B1C; /* Problema, no tema claro */
+  --wf-problema-escuro: #FF99A4; /* Problema, no tema escuro */
+}

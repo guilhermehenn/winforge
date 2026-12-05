@@ -1,4 +1,7 @@
-﻿# Relatórios HTML e texto do estado do PC.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Relatórios HTML e texto do estado do PC.
 
 
 # ---------------------------------------------------------------------------
@@ -935,7 +938,7 @@ function New-WinForgeSupportPackage {
     Enter-WinForgeAction -Title $title
 
     $final = $null
-    $staging = Join-Path ([System.IO.Path]::GetTempPath()) ("WinForge-support-{0}" -f [guid]::NewGuid().ToString("N"))
+    $staging = ""
 
     try {
         Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Junta num zip os logs, a verificação rápida do PC, o último relatório e as versões. Não leva backups, senhas nem arquivos pessoais.')
@@ -945,7 +948,17 @@ function New-WinForgeSupportPackage {
         $folder = $(if (Test-WinForgeUserContextMismatch) { Join-Path (Get-WinForgeDataPath) "support" } else { Get-WinForgeDownloadsPath })
         if (-not (Test-Path -LiteralPath $folder)) { [void](New-Item -ItemType Directory -Path $folder -Force -ErrorAction Stop) }
 
-        [void](New-Item -ItemType Directory -Path $staging -Force -ErrorAction Stop)
+        # Elevado, o pacote é montado numa pasta que só os Administradores abrem (New-WinForgePrivateFolder). Na Temp da conta,
+        # um programa dela poria ali um atalho de pasta (junção) antes do WinForge, e o zip levaria arquivos que só um
+        # Administrador lê, ou os logs iriam parar em outra pasta.
+        if (Test-WinForgeAdministrator) {
+            $staging = New-WinForgePrivateFolder -Prefix "WinForge-support"
+        }
+        else {
+            $staging = Join-Path ([System.IO.Path]::GetTempPath()) ("WinForge-support-{0}" -f [guid]::NewGuid().ToString("N"))
+            [void](New-Item -ItemType Directory -Path $staging -Force -ErrorAction Stop)
+        }
+
         $data = Get-WinForgeDataPath
         $included = @()
 
@@ -961,11 +974,12 @@ function New-WinForgeSupportPackage {
             Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'A verificação rápida do PC ficou de fora: {0}' "$(([string]$_.Exception.Message).TrimEnd('.'))")
         }
 
-        # Os 10 logs mais recentes, o tempo de abertura e as partes da janela que não puderam ser mostradas.
+        # Os 10 logs mais recentes, o tempo de abertura e as partes da janela que não puderam ser mostradas. Só de uma pasta de
+        # verdade: uma pasta de logs (ou de relatórios) que é um atalho para outro lugar levaria ao zip o que está lá.
         $logs = Join-Path $data "logs"
         $logFiles = @()
 
-        if (Test-Path -LiteralPath $logs -PathType Container) {
+        if (Test-WinForgeRealFolder -Path $logs) {
             $logFiles = @(Get-ChildItem -LiteralPath $logs -Filter "winforge-*.log" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 10)
             $logFiles += @(Get-ChildItem -LiteralPath $logs -Filter "abertura.log" -File -ErrorAction SilentlyContinue)
             $logFiles += @(Get-ChildItem -LiteralPath $logs -Filter "janela.log" -File -ErrorAction SilentlyContinue)
@@ -983,7 +997,7 @@ function New-WinForgeSupportPackage {
         # O último relatório (HTML e texto), se houver.
         $reports = Join-Path $data "reports"
 
-        if (Test-Path -LiteralPath $reports -PathType Container) {
+        if (Test-WinForgeRealFolder -Path $reports) {
             $latest = @(Get-ChildItem -LiteralPath $reports -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @(".html", ".txt") } | Sort-Object LastWriteTime -Descending | Select-Object -First 2)
 
             $copied = 0

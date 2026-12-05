@@ -1,4 +1,8 @@
-﻿#requires -Version 5.1
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+#requires -Version 5.1
+
 <#
 .SYNOPSIS
     Monta o WinForge.zip de uma versão, como ele é publicado.
@@ -7,7 +11,7 @@
     - Leva só os arquivos que o WinForge instala, troca e desinstala (Get-WinForgePackageFiles, do Install.psm1): os da
       raiz (WinForge*.cmd, WinForge.*.ps1, README*.md, CHANGELOG.md e LICENSE) e as pastas modules, gui, lang e assets,
       dentro de uma pasta WinForge. As ferramentas, a pasta docs e os arquivos do git ficam de fora.
-    - O CHANGELOG.md do zip traz as cinco builds mais recentes e o link para o histórico completo, no GitHub.
+    - O CHANGELOG.md do zip traz as cinco versões mais recentes e o link para o histórico completo, no GitHub.
     - O SHA256SUMS.txt do zip é feito dos arquivos como eles estão no zip (com o CHANGELOG curto), e não da pasta.
     - No fim, mostra o SHA-256 do zip, que vai na página da versão: é ele que Verificar nova versão confere.
 
@@ -44,15 +48,15 @@ $files = @(Get-WinForgePackageFiles -Root $root | Where-Object { $skip -notconta
 if ($files.Count -eq 0 -or $files -notcontains "CHANGELOG.md") { throw "A pasta $root não tem os arquivos do WinForge." }
 
 function Get-WinForgePackageChangelog {
-    # O CHANGELOG do zip: até a quinta build ("## Build ..."), e depois o link para as anteriores. Com cinco ou menos,
+    # O CHANGELOG do zip: até a quinta versão ("## 4.5 — ..."), e depois o link para as anteriores. Com cinco ou menos,
     # inteiro.
     param ([Parameter(Mandatory)][string]$Text)
 
-    $heads = @([regex]::Matches($Text, '(?m)^## Build '))
+    $heads = @([regex]::Matches($Text, '(?m)^## [0-9]'))
 
     if ($heads.Count -le 5) { return $Text }
 
-    $footer = "As builds anteriores estão no histórico completo: https://github.com/guilhermehenn/winforge/blob/main/CHANGELOG.md`r`n"
+    $footer = "As versões anteriores estão no histórico completo: https://github.com/guilhermehenn/winforge/blob/main/CHANGELOG.md`r`n"
 
     return ($Text.Substring(0, $heads[5].Index).TrimEnd("`r", "`n") + "`r`n`r`n---`r`n`r`n" + $footer)
 }

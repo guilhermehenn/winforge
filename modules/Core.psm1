@@ -1,7 +1,10 @@
-﻿# Núcleo: ambiente, sessão, registro, log, formatação e execução de programas nativos.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Núcleo: ambiente, sessão, registro, log, formatação e execução de programas nativos.
 # Nada aqui desenha cabeçalhos ou faz perguntas; isso fica em Console.psm1.
 
-$script:WinForgeBuild = "4.0"
+$script:WinForgeBuild = "4.5"
 
 # A trava dos arquivos de estado (Invoke-WinForgeStateLock): uma por sessão do Windows.
 $script:WinForgeStateLockName = "Local\WinForge.State"
@@ -80,6 +83,135 @@ function Get-WinForgeLocalAppDataPath {
     }
 
     return $path
+}
+
+
+function Get-WinForgeSystemDirectory {
+    # A pasta System32 que o próprio Windows informa (GetSystemDirectory, pelo .NET): "C:\WINDOWS\system32". "" fora do
+    # Windows. Separada para os testes simularem o Windows.
+    return [string][Environment]::SystemDirectory
+}
+
+
+function Get-WinForgeWindowsFolder {
+    <#
+    A pasta do Windows ("C:\Windows"), sem a barra do fim, a partir da System32 que o próprio Windows informa. As
+    variáveis SystemRoot e windir não servem para o que o WinForge abre ou apaga como Administrador: uma variável da conta
+    (HKCU\Environment, que qualquer programa da conta grava sem pedir Administrador) troca as duas, também no WinForge
+    elevado, e levaria o programa aberto (o Diagnóstico de Memória) ou os arquivos apagados (a fila de impressão) para outra
+    pasta. Só sem a resposta do Windows (fora dele, nos testes), as variáveis; sem nenhuma, "C:\Windows".
+    #>
+    $system = ([string](Get-WinForgeSystemDirectory)).Trim().TrimEnd("\")
+
+    if ($system -match '^[A-Za-z]:\\.+\\[^\\]+$') {
+        return $system.Substring(0, $system.LastIndexOf("\"))
+    }
+
+    foreach ($value in @($env:SystemRoot, $env:windir)) {
+        if (-not [string]::IsNullOrWhiteSpace($value)) { return ([string]$value).TrimEnd("\") }
+    }
+
+    return "C:\Windows"
+}
+
+
+function Get-WinForgeProgramDataFolder {
+    <#
+    A pasta ProgramData do Windows ("C:\ProgramData"), na unidade do Windows que ele mesmo informa
+    (Get-WinForgeSystemDirectory), e não pela variável ProgramData: como SystemRoot e windir (Get-WinForgeWindowsFolder),
+    ela pode vir do perfil da conta (HKCU\Environment), que qualquer programa da conta grava sem pedir Administrador,
+    também no WinForge elevado, e levaria o que ele lê como Administrador para uma pasta que esse programa controla. Só
+    sem a resposta do Windows (fora dele, nos testes), a variável; sem ela, "C:\ProgramData".
+    #>
+    $system = ([string](Get-WinForgeSystemDirectory)).Trim()
+
+    if ($system -match '^([A-Za-z]:)\\') { return "$($Matches[1])\ProgramData" }
+
+    if (-not [string]::IsNullOrWhiteSpace($env:ProgramData)) { return ([string]$env:ProgramData).TrimEnd("\") }
+
+    return "C:\ProgramData"
+}
+
+
+function Get-WinForgeSystemDrive {
+    <#
+    A unidade do Windows ("C:"), pela System32 que o próprio Windows informa (Get-WinForgeSystemDirectory), e não pela
+    variável SystemDrive: como as outras variáveis de pastas do Windows (Get-WinForgeWindowsFolder), ela pode vir do perfil
+    da conta (HKCU\Environment), também no WinForge elevado. Só sem a resposta do Windows (fora dele, nos testes), a
+    variável; sem ela, "C:".
+    #>
+    $system = ([string](Get-WinForgeSystemDirectory)).Trim()
+
+    if ($system -match '^([A-Za-z]:)\\') { return $Matches[1].ToUpperInvariant() }
+
+    $drive = ([string]$env:SystemDrive).Trim()
+    if ($drive -match '^[A-Za-z]:$') { return $drive.ToUpperInvariant() }
+
+    return "C:"
+}
+
+
+function Read-WinForgeMachineValue {
+    <#
+    Um valor de HKEY_LOCAL_MACHINE na vista de 64 bits do registro (a mesma no PowerShell de 32 bits), como está gravado:
+    sem expandir as variáveis, que seriam as da conta. HKLM só aceita gravação de um Administrador, ao contrário das
+    variáveis da conta (HKCU\Environment). $null sem o valor ou sem leitura (fora do Windows, nos testes).
+    #>
+    param (
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Name
+    )
+
+    try {
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+
+        try {
+            $key = $base.OpenSubKey($Path)
+            if ($null -eq $key) { return $null }
+
+            try {
+                return $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            }
+            finally {
+                $key.Dispose()
+            }
+        }
+        finally {
+            $base.Dispose()
+        }
+    }
+    catch {
+        return $null
+    }
+}
+
+
+function Get-WinForgeProgramFilesFolders {
+    <#
+    As pastas Arquivos de Programas do Windows: Native ("C:\Program Files") e X86 ("C:\Program Files (x86)"; "" num
+    Windows de 32 bits). Vêm de onde o próprio Windows as anota (ProgramFilesDir e "ProgramFilesDir (x86)", em
+    HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion), e não das variáveis ProgramFiles e ProgramFiles(x86): como as outras
+    variáveis de pastas do Windows (Get-WinForgeWindowsFolder), elas podem vir do perfil da conta, também no WinForge
+    elevado, e levariam o atualizador que ele roda como Administrador para uma pasta que qualquer programa da conta
+    controla. Um valor que não é um caminho completo numa unidade, ou cuja pasta não existe (o Join-Path de quem usa
+    falharia numa unidade que sumiu), é ignorado; sem ele, a pasta de sempre na unidade do Windows (Get-WinForgeSystemDrive).
+    #>
+    $drive = Get-WinForgeSystemDrive
+    $is64 = [Environment]::Is64BitOperatingSystem
+    $folders = [ordered]@{ Native = "$drive\Program Files"; X86 = $(if ($is64) { "$drive\Program Files (x86)" } else { "" }) }
+    $names = [ordered]@{ Native = "ProgramFilesDir"; X86 = "ProgramFilesDir (x86)" }
+
+    foreach ($which in @($names.Keys)) {
+        if ($which -eq "X86" -and -not $is64) { continue }
+
+        $value = [string](Read-WinForgeMachineValue -Path "SOFTWARE\Microsoft\Windows\CurrentVersion" -Name $names[$which])
+        $value = ($value -replace '(?i)%SystemDrive%', $drive).Trim().TrimEnd("\")
+
+        if ($value -notmatch '^[A-Za-z]:\\[^%"<>|*?]+$' -or $value -match '(^|\\)\.\.(\\|$)') { continue }
+        if (Test-Path -LiteralPath $value -PathType Container) { $folders[$which] = $value }
+    }
+
+    return [PSCustomObject]$folders
 }
 
 
@@ -1078,6 +1210,115 @@ function Test-WinForgeUserContextMismatch {
 }
 
 
+function Get-WinForgeAccountSid {
+    # O SID de uma conta ("PC\ana" -> "S-1-5-21-..."), ou "" quando o Windows não responde.
+    param ([AllowEmptyString()][string]$Account)
+
+    if ([string]::IsNullOrWhiteSpace($Account)) { return "" }
+
+    try {
+        return [string](New-Object System.Security.Principal.NTAccount($Account)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+    }
+    catch {
+        return ""
+    }
+}
+
+
+function Read-WinForgeUserHiveValue {
+    <#
+    Um valor do registro de outra conta com a sessão aberta (HKEY_USERS\<SID>\<Path>), como está gravado: sem expandir as
+    variáveis, que seriam as da conta do WinForge (o %USERPROFILE% de "%USERPROFILE%\Downloads" viraria a pasta dela, e
+    não a de quem usa o PC). $null sem o valor ou sem leitura.
+    #>
+    param (
+        [Parameter(Mandatory)][string]$Sid,
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Name
+    )
+
+    try {
+        $key = [Microsoft.Win32.Registry]::Users.OpenSubKey("$Sid\$Path")
+        if ($null -eq $key) { return $null }
+
+        try {
+            return $key.GetValue($Name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        }
+        finally {
+            $key.Dispose()
+        }
+    }
+    catch {
+        return $null
+    }
+}
+
+
+function Get-WinForgeInteractiveUserProfile {
+    <#
+    Com o WinForge elevado pela conta de outro Administrador (Test-WinForgeUserContextMismatch), a conta de quem está
+    usando o PC: Sid e Path (a pasta do perfil dela, que o Windows anota em ProfileList; vazio sem leitura). É o que leva
+    às pastas e ao registro dessa pessoa (HKEY_USERS\<Sid>, Read-WinForgeUserHiveValue), e não aos da conta do WinForge.
+    $null sem o SID (quem usa o PC não pôde ser lido).
+    #>
+    $sid = Get-WinForgeAccountSid -Account (Get-WinForgeInteractiveUser)
+
+    if (-not $sid) { return $null }
+
+    $path = ([string](Get-WinForgeRegistryValueOrNull -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -Name "ProfileImagePath")).Trim().TrimEnd("\")
+
+    return [PSCustomObject]@{ Sid = $sid; Path = $path }
+}
+
+
+function Get-WinForgeInteractiveUserFolder {
+    <#
+    Com o WinForge elevado pela conta de outro Administrador (Test-WinForgeUserContextMismatch), uma pasta pessoal de quem
+    está usando o PC: Downloads, Desktop (a Área de Trabalho) ou Documents (Documentos). Ela vem do registro da conta dessa pessoa (User Shell
+    Folders, com o %USERPROFILE% trocado pela pasta do perfil dela: Get-WinForgeInteractiveUserProfile), e não das pastas
+    da conta do WinForge, que são de outra pessoa. "" sem leitura (a conta precisa estar com a sessão aberta) ou quando a
+    pasta não existe.
+    #>
+    param (
+        [Parameter(Mandatory)]
+        [ValidateSet("Downloads", "Desktop", "Documents")]
+        [string]$Name
+    )
+
+    # Documentos é "Personal" no registro, como nas versões antigas do Windows.
+    $valueName = switch ($Name) { "Downloads" { "{374DE290-123F-4565-9164-39C4925E467B}" } "Documents" { "Personal" } default { "Desktop" } }
+    $person = Get-WinForgeInteractiveUserProfile
+
+    if ($null -eq $person) { return "" }
+
+    $sid = [string]$person.Sid
+    $profilePath = [string]$person.Path
+    $folder = ([string](Read-WinForgeUserHiveValue -Sid $sid -Path "Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders" -Name $valueName)).Trim()
+
+    if ($folder -match '(?i)%USERPROFILE%') {
+        $folder = $(if ($profilePath) { [regex]::Replace($folder, '(?i)%USERPROFILE%', $profilePath.Replace('$', '$$')) } else { "" })
+    }
+
+    # Outra variável no caminho (rara): a versão já expandida que o Explorador dela mantém.
+    if ($folder.Contains("%")) {
+        $folder = ([string](Read-WinForgeUserHiveValue -Sid $sid -Path "Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders" -Name $valueName)).Trim()
+        if ($folder.Contains("%")) { $folder = "" }
+    }
+
+    if (-not $folder -and $profilePath) { $folder = "$profilePath\$Name" }
+    if (-not $folder) { return "" }
+
+    try {
+        if (Test-Path -LiteralPath $folder -PathType Container) { return $folder }
+    }
+    catch {
+        Write-Verbose "Pasta de quem usa o PC: $($_.Exception.Message)"
+    }
+
+    return ""
+}
+
+
 function Test-WinForgeLaptop {
     # O chassi decide primeiro (SMBIOS ChassisTypes): portátil é notebook; gabinete de mesa não é, mesmo com "bateria" (um
     # nobreak USB aparece como bateria no Windows). Só com o chassi desconhecido a bateria desempata.
@@ -1229,18 +1470,24 @@ function Get-WinForgeRegistryWindowsBuild {
 
 function Get-WinForgeWindowsBuild {
     # O build não muda com o WinForge aberto: a primeira leitura fica guardada (a lista de ajustes pergunta uma vez por
-    # ajuste, e cada pergunta era uma consulta ao Windows).
+    # ajuste, e cada pergunta era uma consulta ao Windows). Vem do Registro (CurrentBuildNumber, o mesmo número que o WMI
+    # dá), que responde na hora: a janela monta o índice da busca e a lista de ajustes na thread dela, e o WMI levaria até
+    # 15 s com o serviço parado ou com defeito, com a janela parada. Sem o Registro, o WMI; sem os dois, o .NET.
     if ($script:WinForgeWindowsBuild -gt 0) { return $script:WinForgeWindowsBuild }
 
-    try {
-        $operatingSystem = Get-CimInstance -ClassName Win32_OperatingSystem -OperationTimeoutSec 15 -ErrorAction Stop
-        $build = [int]$operatingSystem.BuildNumber
-    }
-    catch {
-        $build = Get-WinForgeRegistryWindowsBuild
-        if ($build -le 0) { $build = [int][Environment]::OSVersion.Version.Build }
+    $build = Get-WinForgeRegistryWindowsBuild
+
+    if ($build -le 0) {
+        try {
+            $operatingSystem = Get-CimInstance -ClassName Win32_OperatingSystem -OperationTimeoutSec 15 -ErrorAction Stop
+            $build = [int]$operatingSystem.BuildNumber
+        }
+        catch {
+            $build = 0
+        }
     }
 
+    if ($build -le 0) { $build = [int][Environment]::OSVersion.Version.Build }
     if ($build -gt 0) { $script:WinForgeWindowsBuild = $build }
 
     return $build
@@ -1407,19 +1654,71 @@ function Test-WinForgeTcpConnection {
 }
 
 
-function Test-WinForgeDnsResolution {
-    # Verdadeiro se o nome vira ao menos um endereço IP. Nunca lança erro: nome inexistente ou DNS fora do ar dão $false.
+function Resolve-WinForgeDnsNames {
+    <#
+    Resolve os nomes todos ao mesmo tempo, com um prazo só para todos (TimeoutMilliseconds). Devolve uma tabela nome ->
+    endereços IP (IPAddress[]), com $null para o nome que não virou endereço dentro do prazo (inexistente, DNS fora do ar
+    ou sem resposta). Nunca lança erro.
+    Sem prazo, a pergunta ao DNS esperava o cliente DNS do Windows desistir: com o servidor sem responder, ele tenta de
+    novo por até 10 segundos a cada nome, e um nome depois do outro somava esse tempo. O prazo não interrompe a consulta
+    do Windows: ela termina sozinha, em segundo plano, e a resposta que chega depois é ignorada.
+    #>
     param (
         [Parameter(Mandatory)]
-        [string]$Name
+        [AllowEmptyCollection()]
+        [string[]]$Name,
+
+        [ValidateRange(500, 30000)]
+        [int]$TimeoutMilliseconds = 5000
     )
 
-    try {
-        return (@([System.Net.Dns]::GetHostAddresses($Name)).Count -gt 0)
+    $result = @{}
+    $pending = New-Object System.Collections.Generic.List[object]
+
+    foreach ($item in @($Name | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)) {
+        $result[$item] = $null
+
+        try {
+            $pending.Add([PSCustomObject]@{ Name = $item; Task = [System.Net.Dns]::GetHostAddressesAsync($item) })
+        }
+        catch {
+            # Um nome que o .NET recusa antes de perguntar (longo demais, inválido) fica sem endereço.
+            Write-Verbose "DNS ${item}: $($_.Exception.Message)"
+        }
     }
-    catch {
-        return $false
+
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+
+    foreach ($entry in $pending) {
+        $left = [int][Math]::Max(0, $TimeoutMilliseconds - $clock.ElapsedMilliseconds)
+
+        try {
+            if ($entry.Task.Wait($left)) {
+                $addresses = @($entry.Task.Result | Where-Object { $null -ne $_ })
+                if ($addresses.Count -gt 0) { $result[$entry.Name] = $addresses }
+            }
+        }
+        catch {
+            Write-Verbose "DNS $($entry.Name): $($_.Exception.Message)"
+        }
     }
+
+    return $result
+}
+
+
+function Test-WinForgeDnsResolution {
+    # Verdadeiro se o nome vira ao menos um endereço IP dentro do prazo (Resolve-WinForgeDnsNames). Nunca lança erro: nome
+    # inexistente, DNS fora do ar ou sem resposta no prazo dão $false.
+    param (
+        [Parameter(Mandatory)]
+        [string]$Name,
+
+        [ValidateRange(500, 30000)]
+        [int]$TimeoutMilliseconds = 5000
+    )
+
+    return ($null -ne (Resolve-WinForgeDnsNames -Name @($Name) -TimeoutMilliseconds $TimeoutMilliseconds)[$Name])
 }
 
 
@@ -2038,6 +2337,19 @@ function Format-WinForgeCount {
 }
 
 
+function ConvertTo-WinForgeHeadline {
+    # A primeira letra em maiúscula, para um texto curto virar o título da faixa ("antivírus desligado" -> "Antivírus
+    # desligado") ou o começo de uma frase. Pela regra invariante, e não pela do idioma do Windows (num Windows em turco, o
+    # "i" viraria "İ"). Um texto vazio continua vazio. Fica no Core porque todas as páginas a usam.
+    param ([AllowEmptyString()][string]$Text)
+
+    $value = ([string]$Text).Trim()
+    if ($value.Length -eq 0) { return "" }
+
+    return $value.Substring(0, 1).ToUpperInvariant() + $value.Substring(1)
+}
+
+
 function Join-WinForgeList {
     # "C:", "C: e D:", "C:, D: e E:": uma enumeração como se escreve no idioma do WinForge ("C: and D:", "C: y D:"). Em
     # espanhol, o "y" vira "e" antes de palavra com som de i ("Chrome e Internet Explorer").
@@ -2515,6 +2827,90 @@ function Remove-WinForgeItem {
 }
 
 
+function Test-WinForgeRealFolder {
+    # Se o caminho é uma pasta de verdade, e não um atalho de pasta (junção ou link simbólico) que leva a outro lugar.
+    param ([Parameter(Mandatory)][AllowEmptyString()][string]$Path)
+
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $false }
+
+    try {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        return ([bool]$item.PSIsContainer -and ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0)
+    }
+    catch {
+        return $false
+    }
+}
+
+
+function New-WinForgePrivateFolder {
+    <#
+    Cria uma pasta temporária nova que só os Administradores e o SYSTEM abrem, na pasta Temp do Windows (C:\Windows\Temp),
+    e devolve o caminho. É para o que não pode ficar ao alcance dos programas comuns da conta, como as senhas de Wi-Fi
+    exportadas em texto. A Temp da conta (%TEMP%) não serve: os programas da conta que rodam sem Administrador leem o que
+    está nela, também o que o WinForge elevado grava, e a variável vem do perfil (HKCU\Environment), que eles podem trocar.
+    A pasta nasce já com a permissão fechada, sem herança da pasta de cima e sem nenhum instante aberta; o nome é
+    aleatório. Quem chama apaga a pasta ao terminar (Remove-WinForgeFolder). Lança erro quando não consegue criá-la.
+    #>
+    param (
+        [Parameter(Mandatory)]
+        [ValidatePattern('^[A-Za-z0-9-]+$')]
+        [string]$Prefix
+    )
+
+    # Administradores (S-1-5-32-544) e SYSTEM (S-1-5-18).
+    $rules = [ordered]@{ "S-1-5-32-544" = "FullControl"; "S-1-5-18" = "FullControl" }
+    $parent = Join-Path (Get-WinForgeWindowsFolder) "Temp"
+
+    for ($attempt = 0; $attempt -lt 3; $attempt++) {
+        $path = Join-Path $parent ("{0}-{1}" -f $Prefix, [guid]::NewGuid().ToString("N"))
+        if (New-WinForgeSecuredFolder -Path $path -Rules $rules) { return $path }
+    }
+
+    throw (Get-WinForgeText 'não foi possível criar uma pasta temporária protegida')
+}
+
+
+function New-WinForgeSecuredFolder {
+    <#
+    Cria a pasta Path já com a permissão de Rules (SID = direitos, como "S-1-5-18" = "FullControl"), valendo para o que
+    ficar dentro dela, sem herança da pasta de cima e sem nenhum instante com outra permissão. Os grupos vão pelo SID: o
+    nome deles muda com o idioma do Windows. Uma pasta que já existe não é reaproveitada, porque a permissão dela seria a
+    de quem a criou: devolve $false sem mexer nela. Devolve $true quando cria.
+    #>
+    param (
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][System.Collections.IDictionary]$Rules
+    )
+
+    if (Test-Path -LiteralPath $Path) { return $false }
+
+    $inherit = [System.Security.AccessControl.InheritanceFlags]"ContainerInherit, ObjectInherit"
+    $security = New-Object System.Security.AccessControl.DirectorySecurity
+    $security.SetAccessRuleProtection($true, $false)
+
+    foreach ($rule in $Rules.GetEnumerator()) {
+        $security.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+                    (New-Object System.Security.Principal.SecurityIdentifier([string]$rule.Key)),
+                    [System.Security.AccessControl.FileSystemRights]([string]$rule.Value),
+                    $inherit,
+                    [System.Security.AccessControl.PropagationFlags]::None,
+                    [System.Security.AccessControl.AccessControlType]::Allow)))
+    }
+
+    # O Windows PowerShell 5.1 (.NET Framework) cria com a permissão pelo Directory.CreateDirectory; o PowerShell 7
+    # (.NET), pelo FileSystemAclExtensions.Create.
+    if ($null -ne [System.IO.Directory].GetMethod("CreateDirectory", [type[]]@([string], [System.Security.AccessControl.DirectorySecurity]))) {
+        [void][System.IO.Directory]::CreateDirectory($Path, $security)
+    }
+    else {
+        [System.IO.FileSystemAclExtensions]::Create((New-Object System.IO.DirectoryInfo($Path)), $security)
+    }
+
+    return $true
+}
+
+
 function Remove-WinForgeFolder {
     <#
     Apaga uma pasta do próprio WinForge (temporária, de dados, da atualização) com Remove-WinForgeItem: um atalho de pasta
@@ -2539,11 +2935,22 @@ function Remove-WinForgeFolder {
 }
 
 
+function Get-WinForgeCloudOnlyAttributeMask {
+    <#
+    Os atributos de um arquivo que não está inteiro neste PC (o OneDrive e os outros serviços com arquivos sob demanda):
+    Offline (0x1000) e RecallOnDataAccess (0x400000, "not fully present locally"). O tamanho dele é o da nuvem; no disco,
+    quase nada; e abri-lo faz o Windows baixá-lo.
+    #>
+    return [int](0x1000 -bor 0x400000)
+}
+
+
 function Get-WinForgePathStats {
     <#
     Percorre um arquivo ou pasta sem seguir atalhos de pasta (junções e links simbólicos), que poderiam levar a
-    outras pastas, a ciclos ou a contar duas vezes o mesmo conteúdo. Devolve Size (bytes), Files e Newest (data
-    de alteração mais recente). Itens ilegíveis são ignorados: o resultado é uma estimativa.
+    outras pastas, a ciclos ou a contar duas vezes o mesmo conteúdo. Devolve Size (bytes), Local (os bytes que estão
+    neste disco: sem os arquivos que estão só na nuvem, Get-WinForgeCloudOnlyAttributeMask), Files e Newest (data de
+    alteração mais recente). Itens ilegíveis são ignorados: o resultado é uma estimativa.
     -ExcludeShellMetadata ignora desktop.ini e Thumbs.db, que não são conteúdo do usuário.
     A soma fica em variáveis locais, sem chamar um bloco por arquivo: Analisar uso de espaço passa por cada arquivo do
     perfil, e um bloco chamado a cada um, somando nas propriedades de um objeto, deixava a soma cinco vezes mais lenta.
@@ -2554,8 +2961,10 @@ function Get-WinForgePathStats {
     )
 
     $size = [int64]0
+    $local = [int64]0
     $files = [int64]0
     $newest = [datetime]::MinValue
+    $cloudOnly = Get-WinForgeCloudOnlyAttributeMask
 
     if (-not [string]::IsNullOrWhiteSpace($Path) -and (Test-Path -LiteralPath $Path)) {
         try {
@@ -2564,6 +2973,7 @@ function Get-WinForgePathStats {
             if (-not $root.PSIsContainer) {
                 if (-not ($ExcludeShellMetadata -and ($root.Name -eq "desktop.ini" -or $root.Name -eq "Thumbs.db"))) {
                     $size = [int64]$root.Length
+                    if (([int]$root.Attributes -band $cloudOnly) -eq 0) { $local = $size }
                     $files = [int64]1
                     $newest = $root.LastWriteTime
                 }
@@ -2589,6 +2999,7 @@ function Get-WinForgePathStats {
                                 if ($ExcludeShellMetadata -and ($entry.Name -eq "desktop.ini" -or $entry.Name -eq "Thumbs.db")) { continue }
 
                                 $size += $entry.Length
+                                if (([int]$entry.Attributes -band $cloudOnly) -eq 0) { $local += $entry.Length }
                                 $files++
 
                                 $written = $entry.LastWriteTime
@@ -2612,6 +3023,7 @@ function Get-WinForgePathStats {
 
     return [PSCustomObject]@{
         Size   = $size
+        Local  = $local
         Files  = $files
         Newest = $newest
     }
@@ -2942,8 +3354,20 @@ function Restart-WinForgeExplorerShell {
         Start-Sleep -Milliseconds 250
     } while ([DateTime]::UtcNow -lt $autoDeadline)
 
-    # 3) Fallback: inicia manualmente.
-    [void](Start-Process -FilePath (Join-Path $env:WINDIR "explorer.exe") -ErrorAction Stop)
+    # 3) Fallback: inicia manualmente. Elevado com a conta de outro Administrador, não: o explorer.exe aberto daqui seria o
+    # Explorador (a área de trabalho, o Iniciar e a barra de tarefas) dessa conta, com Administrador, na tela de quem usa o
+    # PC, e tudo o que a pessoa abrisse por ele rodaria na conta do outro, elevado. O motivo diz como trazê-lo de volta na
+    # conta dela: o Gerenciador de Tarefas do Ctrl + Shift + Esc roda na conta de quem está na frente da tela.
+    $session = Get-WinForgeSessionInfo
+
+    if ([bool](Get-WinForgeJsonValue -Object $session -Name "UserMismatch" -Default $false)) {
+        throw (Get-WinForgeText 'o Windows não o abriu de novo sozinho, e aberto pelo WinForge ele seria da conta {0}; para trazê-lo de volta, tecle Ctrl + Shift + Esc e, no Gerenciador de Tarefas, use Executar nova tarefa com explorer' "$(Get-WinForgeJsonValue -Object $session -Name 'User' -Default '')")
+    }
+
+    # O explorer.exe vem da pasta do Windows que o próprio Windows informa (Get-WinForgeWindowsFolder), e não da variável
+    # windir: uma variável da conta (HKCU\Environment) a troca também no WinForge elevado, e o programa de outra pasta
+    # abriria com Administrador.
+    [void](Start-Process -FilePath (Join-Path (Get-WinForgeWindowsFolder) "explorer.exe") -ErrorAction Stop)
 
     $startupDeadline = [DateTime]::UtcNow.AddSeconds(8)
 
@@ -3244,8 +3668,9 @@ function New-WinForgeMaintenanceHistoryEntry {
 
     $seconds = [int][math]::Max(0, [math]::Round(($EndedAt - $StartedAt).TotalSeconds))
 
-    # O que as etapas disseram ter liberado (Data.FreedBytes: a limpeza, os componentes, os restos de programas), e não a
-    # variação do espaço livre, que mistura o que as atualizações ocuparam. Cada etapa devolve um resultado só, então a
+    # O que as etapas disseram ter liberado (Data.FreedBytes: a limpeza e os componentes; o que vai para a Lixeira, como os
+    # restos de programas, não conta, porque o espaço só volta quando ela é esvaziada), e não a variação do espaço livre,
+    # que mistura o que as atualizações ocuparam. Cada etapa devolve um resultado só, então a
     # soma não conta nada duas vezes. $null quando nenhuma etapa mediu.
     $freed = $null
 
@@ -3371,6 +3796,29 @@ function Get-WinForgeMaintenanceHistory {
     catch {
         if ($Status) { return [PSCustomObject]@{ Status = "Unreadable"; Entries = @() } }
         return @()
+    }
+}
+
+
+function Get-WinForgeMaintenanceFreed {
+    <#
+    O que as etapas das manutenções disseram ter liberado, somado: o número de "Liberado nas manutenções", no Início e no
+    Histórico de manutenções. Devolve Total ($null quando nenhuma mediu: as gravadas antes da 4.0 não têm a medida) e
+    Measured (quantas mediram). Em decimal, e no máximo o que cabe num Int64: o arquivo fica numa pasta em que qualquer
+    programa da conta grava, e dois valores enormes passariam do Int64 na soma. Um valor negativo não entra.
+    #>
+    param ([object[]]$History)
+
+    $measured = @($History | Where-Object { $null -ne $_ } | ForEach-Object { Get-WinForgeJsonValue -Object $_ -Name "Freed" } | Where-Object { $null -ne $_ })
+    $total = [decimal]0
+
+    foreach ($bytes in $measured) {
+        if ([int64]$bytes -gt 0) { $total += [decimal][int64]$bytes }
+    }
+
+    return [PSCustomObject]@{
+        Total    = $(if ($measured.Count -gt 0) { [int64][Math]::Min($total, [decimal][int64]::MaxValue) } else { $null })
+        Measured = $measured.Count
     }
 }
 

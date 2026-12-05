@@ -1,4 +1,7 @@
-﻿# Nova versão do WinForge: consulta a última versão publicada no GitHub, baixa o WinForge.zip para a pasta Downloads e
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Nova versão do WinForge: consulta a última versão publicada no GitHub, baixa o WinForge.zip para a pasta Downloads e
 # confere o SHA-256 do arquivo antes de dizer que ele está pronto.
 #
 # Instalar é com a janela fechada: o WinForge.Setup.ps1 da versão nova espera o WinForge fechar, troca os arquivos
@@ -707,7 +710,7 @@ function Invoke-WinForgeSelfUpdate {
     Write-WinForgeStatus -Type Running -Notice -Message (Get-WinForgeText 'Preparando a instalação...')
 
     try {
-        [void](Start-WinForgeUpdateInstall -ZipPath $Saved.Path -PackageRoot ([string]$Package.Root) -Reopen $(if (Test-WinForgeGuiMode) { "Gui" } else { "Console" }))
+        [void](Start-WinForgeUpdateInstall -ZipPath $Saved.Path -Sha256 ([string]$Saved.Expected) -Version $Published -PackageRoot ([string]$Package.Root) -Reopen $(if (Test-WinForgeGuiMode) { "Gui" } else { "Console" }))
     }
     catch {
         $answer.Reason = ([string]$_.Exception.Message).TrimEnd('.')

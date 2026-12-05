@@ -1,4 +1,7 @@
-﻿# Monitor na bandeja: um ícone perto do relógio que fica de olho no PC e avisa quando algo pede atenção.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Monitor na bandeja: um ícone perto do relógio que fica de olho no PC e avisa quando algo pede atenção.
 #
 # O monitor é o WinForge.Agent.ps1, na pasta do WinForge. Ele começa com o Windows (uma entrada em Run, do usuário) e só
 # lê: espaço no disco, disco com sinais de falha, proteção, reinício pendente, manutenção, suporte do Windows, programas
@@ -566,7 +569,10 @@ function Get-WinForgeAgentReading {
                 if ((Test-WinForgeMeteredConnection) -or (Test-WinForgeOnBattery)) { return $null }
                 if (-not (Test-WinForgeWinget)) { return $null }
 
-                $upgrade = Invoke-WinForgeCapture -FilePath "winget" -Arguments @("upgrade", "--accept-source-agreements")
+                # Com o prazo das consultas do winget (Start-WinForgeWingetUpgradeRead): um winget parado não gasta o tempo
+                # das outras leituras demoradas desta volta (a proteção, os dados online, o disco), e sem resposta não há aviso.
+                $upgrade = (Receive-WinForgeWingetRead -Task (Start-WinForgeWingetUpgradeRead)).Run
+                if ($null -eq $upgrade) { return $null }
 
                 if (Test-WinForgeWingetNoUpgradeOutput -OutputText $upgrade.Text -ExitCode $upgrade.ExitCode) { return $null }
 

@@ -1,6 +1,6 @@
-# WinForge 4.0 — mapa de funcionalidades
+# WinForge — mapa de funcionalidades
 
-O mapa do que o WinForge 4.0 faz, atualizado em 22/11/2026. Para cada função, ele diz o que ela faz, onde aparece e com quem conversa. No fim estão as integrações feitas na 4.0 e o que ficou para depois.
+O mapa do que o WinForge faz na versão 4.5, conferido contra a tabela de navegação do código: cada função, o que ela faz, onde aparece e com quem conversa. No fim, o que fica de fora de propósito, e por quê.
 
 ## Visão geral
 
@@ -8,7 +8,7 @@ O mapa do que o WinForge 4.0 faz, atualizado em 22/11/2026. Para cada função, 
 - **53 ajustes do Windows** em 10 grupos, nas páginas Ajustes do Windows e Personalização. Cada ajuste guarda o valor original, para desfazer.
 - **Duas formas de usar, com as mesmas páginas:** a janela e o menu de texto.
 - **Linha de comando:** `-Action Menu`, `Report`, `Shortcut`, `ScheduledMaintenance` e `Check` (com `-Json`), mais `-Language pt|en|es`.
-- **Três idiomas:** português, inglês e espanhol, seguindo o Windows (5.794 textos traduzidos).
+- **Três idiomas:** português, inglês e espanhol, seguindo o Windows (5.842 textos traduzidos).
 - **A janela:** a barra lateral em quatro grupos (Cuidar, Consertar, Proteger e Configurar), as páginas em listas com o caminho recomendado em destaque, a fonte e os tamanhos do Windows 11, títulos em negrito e o laranja da bigorna do ícone nos botões e destaques. Ela segue o contraste alto e o tamanho do texto do Windows. Cada linha mostra uma frase curta; a inteira fica na dica, no leitor de tela e na busca.
 - **Programa do Windows:** instala pelo WinForge-Setup.cmd, atualiza com um clique e desinstala por Configurações > Aplicativos. Também abre direto da pasta extraída, sem instalar.
 
@@ -17,7 +17,7 @@ O mapa do que o WinForge 4.0 faz, atualizado em 22/11/2026. Para cada função, 
 | Sistema | O que faz | Leva a |
 |---|---|---|
 | **Início** | A nota de saúde (a frase, a nota de 0 a 100 com dez traços e os pontos de atenção); "Seu PC", com os cartões Disco do sistema (com a barra de uso), Proteção e Sistema e a linha da última manutenção, do reinício pendente e da bateria; "Histórico neste PC" (o espaço liberado nas manutenções, as manutenções feitas e as mudanças anotadas, só o que já aconteceu); e a faixa "Configuração inicial" (atalho, monitor e manutenção mensal) | A tela de cada assunto. Otimizar e Verificar o PC pelos botões da nota; os números de "Histórico neste PC", ao Histórico de manutenções e ao Histórico de mudanças |
-| **Busca (Ctrl+K)** | Acha os 107 itens, as páginas e os ajustes nos três idiomas, por nome, sinônimo ou o nome em inglês das ferramentas do Windows. Quem busca pelo nome de uma página vê a página e, logo depois, o caminho recomendado dela; cada resultado diz de onde vem ("Ajustes do Windows > Explorador") | O item |
+| **Busca (Ctrl+K)** | Acha os 107 itens, as páginas, os ajustes, a Aparência e a Saúde do PC do Início nos três idiomas, por nome, sinônimo ou o nome em inglês das ferramentas do Windows, e corrige o erro de digitação. Quem busca pelo nome de uma página vê a página e, logo depois, o caminho recomendado dela; cada resultado diz de onde vem ("Ajustes do Windows > Explorador") | O item |
 | **Verificar o PC** | 11 etapas: espaço e saúde dos discos, temporários, registro, atalhos, memória, o que abre com o Windows, programas desatualizados (o winget corre junto com as outras etapas, com prazo), suporte e atualizações do Windows (com a pausa do Windows Update), proteção, reinício pendente e telas azuis. Corrige num clique o que é seguro | A tela de cada ponto de atenção; sem o winget, o reparo do Instalador de Aplicativo; com as atualizações pausadas e atrasadas, o Windows Update |
 | **Otimizar** | A manutenção completa, em ordem. No fim, a faixa diz o que aconteceu e qual etapa pede atenção | A tela que roda sozinha a etapa com problema, pelo botão da faixa |
 | **Monitor na bandeja** | 11 conferências em segundo plano: espaço, reinício, manutenção, proteção, suporte do Windows, programas, dados online, saúde do disco, teste de memória, telas azuis e versão nova do WinForge. Cada aviso tem uma ação | A tela do aviso |
@@ -62,7 +62,7 @@ _Veja como o PC está antes de mexer em qualquer coisa._
 | Exportar relatório | Salva o estado do PC em HTML e em texto, para guardar ou mandar a quem vai ajudar | Visão geral | — |
 | Discos e espaço livre | SSD ou HDD, espaço livre e uso de cada unidade | Hardware | — |
 | Saúde dos discos | Estado, temperatura, desgaste e erros de cada disco | Hardware | Sim |
-| Dispositivos com problema | Drivers e hardware com erro | Hardware | — |
+| Dispositivos com problema | Drivers e hardware com erro; quando o problema é só esperar o reinício, oferece reiniciar | Hardware | — |
 | Saúde da bateria | Capacidade de hoje comparada à de fábrica, ciclos de carga e carga atual | Hardware | — |
 | Teste de memória | Testa a memória (RAM) no próximo reinício; o resultado aparece depois | Hardware | Sim |
 | Eventos críticos (7 dias) | Quedas de energia, tela azul, erros de disco e de hardware | Funcionamento do Windows | — |
@@ -120,7 +120,7 @@ _Deixe o PC mais leve agora e veja o que está pesando._
 
 ### Reparo
 
-_Conserte o Windows e o disco, e mantenha a unidade em forma._
+_Conserte o Windows, o disco, os dispositivos e a impressão._
 
 | Item | O que faz | Grupo | Administrador |
 |---|---|---|---|
@@ -172,7 +172,7 @@ _Instale, remova e organize o que roda no PC. Na janela, quando falta o Instalad
 
 ### Rede
 
-_Do mais simples ao que mexe mais: ver, testar, medir e consertar a conexão. Na janela, o alto da página diz a conexão, como o Windows a vê (com internet, sem internet, acesso limitado ou nenhuma rede), e leva ao Testar conectividade quando há problema._
+_Do mais simples ao que mexe mais: ver, testar, medir e consertar a conexão. Na janela, o alto da página diz a conexão, como o Windows a vê (com internet, sem internet, acesso limitado ou nenhuma rede), e leva ao Testar conectividade quando há problema; logo abaixo, o Testar conectividade, em destaque._
 
 | Item | O que faz | Grupo | Administrador |
 |---|---|---|---|
@@ -229,7 +229,7 @@ _A versão, o suporte e as preferências do WinForge. No alto, o resumo diz a ve
 
 ## Como os sinais de saúde circulam
 
-Onde cada sinal aparece além da própria tela. ✓ = aparece; "novo" = integrado nesta revisão.
+Onde cada sinal aparece além da própria tela (✓ = aparece).
 
 | Sinal | Tela própria | Início | Verificar o PC | Monitor | Relatório | Verificação rápida |
 |---|---|---|---|---|---|---|
@@ -240,7 +240,7 @@ Onde cada sinal aparece além da própria tela. ✓ = aparece; "novo" = integrad
 | Reinício pendente | Reinício pendente | ✓ cartão | ✓ | ✓ | ✓ | ✓ |
 | Última manutenção | Histórico de manutenções | ✓ cartão | — | ✓ | ✓ | ✓ |
 | Programas desatualizados (sem os marcados para ficar na versão atual) | Atualizar programas (winget) | — | ✓ | ✓ | — | — |
-| Telas azuis | Telas azuis | — | ✓ novo | ✓ novo | ✓ | ✓ novo |
+| Telas azuis | Telas azuis | — | ✓ | ✓ | ✓ | ✓ |
 | Teste de memória | Teste de memória | — | — | ✓ | ✓ | — |
 | Eventos críticos | Eventos críticos | — | — | — | ✓ | — |
 | Bateria | Saúde da bateria | ✓ cartão | — | — | ✓ | ✓ |
@@ -248,6 +248,7 @@ Onde cada sinal aparece além da própria tela. ✓ = aparece; "novo" = integrad
 | Manutenção agendada parada | Manutenção agendada | ✓ ponto de atenção | — | — | — | ✓ |
 | Ativação do Windows | Sobre este PC | — | — | — | ✓ | — |
 | Integridade da memória | Auditoria de segurança | — | — | — | — | — |
+| Exclusões do antivírus arriscadas | Auditoria de segurança | — | — | — | — | ✓ |
 
 **O que entra no Histórico de mudanças:**
 - os ajustes do Windows (com desfazer);
@@ -263,32 +264,13 @@ Onde cada sinal aparece além da própria tela. ✓ = aparece; "novo" = integrad
 - as atualizações do Windows e a correção do Windows Update, e os drivers;
 - o monitor na bandeja e a chave do BitLocker criada;
 - o Instalador de Aplicativo registrado de novo, a fila de impressão esvaziada ou o Spooler reiniciado (ou ligado) e o relógio acertado;
-- e, a partir desta revisão, também as teclas que trocam o idioma do teclado, o reparo de rede, a manutenção agendada, o CHKDSK que corrigiu ou agendou o reparo e o que voltou de um backup.
+- o reparo de rede, a manutenção agendada, o CHKDSK que corrigiu ou agendou o reparo e o que voltou de um backup.
 
-## Integrações
+## O que fica de fora, de propósito
 
-### Feitas na 4.0
-
-| # | Lacuna | O que mudou |
-|---|---|---|
-| 1 | Uma tela azul nova não virava aviso | O monitor avisa uma vez, com a causa provável, e leva a Diagnóstico > Telas azuis. A primeira leitura só marca onde a conta está |
-| 2 | O Verificar o PC não olhava as telas azuis | Etapa nova: telas azuis dos últimos 30 dias como ponto de atenção, com a causa mais provável |
-| 3 | Os Eventos críticos com tela azul não tinham botão | O próximo passo leva às Telas azuis |
-| 4 | A verificação rápida e o pacote de suporte não traziam as telas azuis | `Stability` no JSON (30 dias, quantas e a mais recente), sem mudar o Status nem o código de saída |
-| 5 | O backup antes de formatar ignorava os discos com BitLocker | Avisa os discos além do Windows com BitLocker, que no Windows novo só abrem com a chave, e leva à tela da chave |
-| 6 | O Histórico de mudanças não mostrava cada mudança, como o README promete | Passa a anotar a cor de destaque, as teclas do idioma, o reparo de rede, a manutenção agendada, o CHKDSK e a restauração do backup |
-| 7 | O atalho do instalador não contava: o Sobre dizia "ainda não criado", e o Criar atalho e o Setup repetiam o do Menu Iniciar | O atalho do instalador conta como atalho desta pasta; o Criar atalho não repete e tira o repetido; o Setup tira o atalho desta conta onde o instalador já pôs o dele |
-| 8 | O Sobre não dizia se o WinForge está instalado | Linha "Instalação": instalado (desinstala em Configurações > Aplicativos) ou sem instalar (instala pelo WinForge-Setup.cmd) |
-| 9 | Na busca, "bsod" e "reinicia sozinho" iam primeiro para os Eventos críticos, "probar ram" (espanhol) não achava o Teste de memória e "desinstalar winforge" não achava o Sobre | Palavras ajustadas nos três idiomas |
-
-Também valem estas integrações: a auditoria lembra a chave do BitLocker, o relatório tem Telas azuis e memória, o Verificar o PC mostra a saúde do disco e o SHA256SUMS.txt é arquivo do WinForge.
-
-### Para depois (e por quê)
-
-| Lacuna | Por que não agora |
+| O quê | Por quê |
 |---|---|
 | A saúde do disco e as telas azuis no Início | A leitura do disco leva segundos, e o Início precisa abrir rápido. Vale medir a abertura num PC (`logs\abertura.log`) antes; o monitor e o Verificar o PC já cobrem |
 | A saúde do disco na verificação rápida | A leitura do disco é lenta para uma verificação feita para ser rápida |
-| O botão de próximo passo em Dispositivos com problema e em Discos e espaço livre | As duas telas já dizem o caminho no texto, que vira link na janela; um botão repetiria |
 | A limpeza de componentes (WinSxS), Acelerar agora e Liberar memória no histórico | Não mudam configuração do Windows: limpam ou fecham algo temporário |
 | O backup dos arquivos pessoais | Seria uma função nova, e não uma integração |

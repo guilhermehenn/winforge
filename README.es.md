@@ -74,7 +74,7 @@ Y además:
 
 ## Actualizar y desinstalar
 
-- **Actualizar:** **Acerca de WinForge > Buscar una versión nueva** descarga la versión nueva, comprueba su SHA-256 y la instala con un clic; WinForge se cierra y se abre de nuevo ya actualizado. Si algo falla a mitad de camino, vuelven los archivos anteriores. Con el monitor en la bandeja activado, WinForge avisa cuando sale una versión nueva. Vale desde la 4.0: desde una versión anterior, instala la 4.0 con **WinForge-Setup.cmd**.
+- **Actualizar:** **Acerca de WinForge > Buscar una versión nueva** descarga la versión nueva, comprueba su SHA-256 y la instala con un clic; WinForge se cierra y se abre de nuevo ya actualizado. Si algo falla a mitad de camino, vuelven los archivos anteriores. Con el monitor en la bandeja activado, WinForge avisa cuando sale una versión nueva. Vale desde la 4.0: desde una versión anterior, instala la versión nueva con **WinForge-Setup.cmd**.
 - **Desinstalar:** desde **Configuración > Aplicaciones**, o abriendo **WinForge-Setup.cmd** en la carpeta instalada. Pregunta si también borra los datos de `%LOCALAPPDATA%\WinForge`. Los ajustes de Windows se quedan como están: para volver a como estaban, usa antes **Ajustes de Windows > Deshacer ajustes de WinForge**.
 
 ## Línea de comandos
@@ -136,11 +136,11 @@ Reparar Windows, instalar actualizaciones y cambiar ajustes del sistema los nece
 
 ## Para desarrolladores
 
-- [Documentación técnica (en portugués)](https://github.com/guilhermehenn/winforge/blob/main/docs/documentacao-tecnica-4.0.md): cómo está hecho WinForge, dónde está cada cosa y cómo cambiar el código. Quien llega ahora empieza por "Comece por aqui" (empieza aquí).
+- [Documentación técnica (en portugués)](https://github.com/guilhermehenn/winforge/blob/main/docs/documentacao-tecnica.md): cómo está hecho WinForge, dónde está cada cosa y cómo cambiar el código. Quien llega ahora empieza por "Comece por aqui" (empieza aquí).
 - [Índice de la documentación (en portugués)](https://github.com/guilhermehenn/winforge/blob/main/docs/README.md): el mapa de funciones y la documentación técnica.
-- `modules/`: las funciones; `gui/`: la ventana; `lang/`: las traducciones (gettext); `tools/`: firma, el zip de la versión y traducciones.
+- `modules/`: las funciones; `gui/`: la ventana; `lang/`: las traducciones (gettext); `tools/`: firma, el zip de la versión, traducciones y el Brand Kit; `brand/`: la marca.
 - [Qué cambió en cada versión (en portugués)](CHANGELOG.md) y la [guía detallada de la build 3.69](https://github.com/guilhermehenn/winforge/blob/v3.69.0/README.md) (archivada, en portugués).
 
 ## Licencia
 
-[GNU GPLv3](LICENSE) · © 2026 [Guilherme Henn](https://github.com/guilhermehenn), que mantiene WinForge.
+[GNU GPL, solo versión 3](LICENSE) · © 2026 [Guilherme Henn](https://github.com/guilhermehenn), que mantiene WinForge.

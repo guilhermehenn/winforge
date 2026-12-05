@@ -1,4 +1,7 @@
-﻿# Aplicativos que vêm com o Windows (ou que o fabricante e a Microsoft instalam por conta própria) e que muita gente nunca usa.
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Aplicativos que vêm com o Windows (ou que o fabricante e a Microsoft instalam por conta própria) e que muita gente nunca usa.
 #
 # Só mexe numa lista curta e conhecida, mostra o que existe neste PC e remove apenas o que a pessoa marcar, para o
 # usuário atual. Nada é removido do sistema: os aplicativos voltam pela Microsoft Store, menos os que a Microsoft
@@ -364,8 +367,8 @@ function Remove-WinForgePreinstalledApps {
         }
     }
     catch {
-        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível remover os aplicativos: {0}' "$($_.Exception.Message)")
-        $final = New-WinForgeResult -Kind Failed -Detail $_.Exception.Message -Title $title
+        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível remover os aplicativos: {0}.' "$($_.Exception.Message.TrimEnd('.'))")
+        $final = New-WinForgeResult -Kind Failed -Detail $_.Exception.Message.TrimEnd('.') -Title $title
     }
 
     Exit-WinForgeAction -Result $final

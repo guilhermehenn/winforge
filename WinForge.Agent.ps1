@@ -1,4 +1,7 @@
-﻿<#
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+<#
 .SYNOPSIS
     Monitor do WinForge na bandeja do Windows (perto do relógio).
 

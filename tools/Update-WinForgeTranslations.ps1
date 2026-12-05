@@ -1,4 +1,8 @@
-﻿#requires -Version 5.1
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+#requires -Version 5.1
+
 <#
 .SYNOPSIS
     Atualiza as traduções do WinForge (lang\*.po) com os textos atuais do código.
@@ -69,7 +73,7 @@ function Get-ArgumentNote {
     for ($i = 0; $i -lt $Elements.Count; $i++) {
         $text = ($Elements[$i].Extent.Text -replace '\s+', ' ')
 
-        if ($text.Length -gt 90) { $text = $text.Substring(0, 90) }
+        if ($text.Length -gt 90) { $text = $text.Substring(0, 90).TrimEnd() }
 
         $parts += "{$i} = $text"
     }
@@ -176,15 +180,15 @@ foreach ($xaml in $xamlFiles) {
 }
 
 # O catálogo de programas (o embutido e o publicado): categorias e descrições aparecem traduzidas na tela.
-Import-Module (Join-Path $root "modules\Core.psm1") -Force -DisableNameChecking
-Import-Module (Join-Path $root "modules\Catalog.psm1") -Force -DisableNameChecking
+Import-Module (Join-Path $root "modules/Core.psm1") -Force -DisableNameChecking
+Import-Module (Join-Path $root "modules/Catalog.psm1") -Force -DisableNameChecking
 
 foreach ($program in @((Get-WinForgeBuiltInCatalog).Essentials)) {
     Add-Text -Key ([string]$program.Categoria) -Where "catalog:embutido" -Note "categoria do catálogo"
     Add-Text -Key ([string]$program.Descricao) -Where "catalog:embutido" -Note "descrição de programa ($($program.Nome))"
 }
 
-$published = Join-Path $root "catalog\catalog.json"
+$published = Join-Path $root "catalog/catalog.json"
 
 if (Test-Path -LiteralPath $published) {
     $document = [System.IO.File]::ReadAllText($published, [System.Text.Encoding]::UTF8) | ConvertFrom-Json

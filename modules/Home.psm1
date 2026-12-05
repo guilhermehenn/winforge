@@ -1,4 +1,7 @@
-﻿# Tela inicial (Início): a nota de saúde, os cartões do estado do PC e o que o WinForge já fez ("Histórico neste PC").
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# Tela inicial (Início): a nota de saúde, os cartões do estado do PC e o que o WinForge já fez ("Histórico neste PC").
 #
 # A leitura é dividida em etapas independentes (Read-WinForgeHomeStep): a janela lê uma etapa por vez num runspace à
 # parte e mostra cada cartão assim que a etapa dele termina; a verificação rápida da linha de comando
@@ -113,6 +116,31 @@ function ConvertTo-WinForgeHomeLine {
 }
 
 
+function ConvertTo-WinForgeHomeInline {
+    <#
+    Uma frase que entra no meio de outra, depois de " · ": a primeira letra em minúscula ("O Windows 10 não recebe..." vira
+    "o Windows 10 não recebe..."), menos quando a frase começa por um nome (Keep, o do Windows por padrão: em inglês e em
+    espanhol, as frases do suporte começam por ele, "Windows 10 no longer receives...") ou por uma sigla ("ESU").
+    #>
+    param (
+        [AllowEmptyString()][AllowNull()][string]$Text,
+        [string[]]$Keep = @("Windows")
+    )
+
+    if ([string]::IsNullOrEmpty($Text)) { return "" }
+
+    foreach ($name in @($Keep | Where-Object { -not [string]::IsNullOrEmpty($_) })) {
+        if ($Text.StartsWith($name, [System.StringComparison]::Ordinal)) { return $Text }
+    }
+
+    if ($Text.Length -gt 1 -and [char]::IsUpper($Text[0]) -and -not [char]::IsUpper($Text[1])) {
+        return $Text.Substring(0, 1).ToLowerInvariant() + $Text.Substring(1)
+    }
+
+    return $Text
+}
+
+
 function Get-WinForgeHomeReaderModules {
     <#
     Os módulos que a leitura do Início usa (Read-WinForgeHomeStep e o que ele chama). A janela lê o Início num runspace
@@ -190,6 +218,21 @@ function New-WinForgeHealthIssue {
 }
 
 
+function Get-WinForgeHealthBand {
+    # A faixa da nota de saúde, sem depender do idioma: Great (90 ou mais), Good (75 a 89), Attention (50 a 74) e Critical
+    # (abaixo de 50). O rótulo da nota (Get-WinForgeHealthScore), a frase grande do Início (Get-WinForgeHealthHeadline) e
+    # o resumo embaixo dela (Get-WinForgeHealthSummary) saem dela: comparar os rótulos traduzidos dependeria de cada
+    # tradução ser diferente das outras.
+    param ([int]$Score)
+
+    if ($Score -ge 90) { return "Great" }
+    if ($Score -ge 75) { return "Good" }
+    if ($Score -ge 50) { return "Attention" }
+
+    return "Critical"
+}
+
+
 function Get-WinForgeHealthScore {
     <#
     A nota de 0 a 100 da tela inicial: 100 menos o peso de cada ponto de atenção, e no máximo 74 quando algum ponto é
@@ -213,10 +256,12 @@ function Get-WinForgeHealthScore {
         $score = [Math]::Min($score, $script:WinForgeHealthSevereCap)
     }
 
-    if ($score -ge 90) { $label = (Get-WinForgeText 'Ótima'); $level = "Ok" }
-    elseif ($score -ge 75) { $label = (Get-WinForgeText 'Boa'); $level = "Ok" }
-    elseif ($score -ge 50) { $label = (Get-WinForgeText 'Pede atenção'); $level = "Warn" }
-    else { $label = (Get-WinForgeText 'Crítica'); $level = "Bad" }
+    switch (Get-WinForgeHealthBand -Score $score) {
+        "Great" { $label = (Get-WinForgeText 'Ótima'); $level = "Ok" }
+        "Good" { $label = (Get-WinForgeText 'Boa'); $level = "Ok" }
+        "Attention" { $label = (Get-WinForgeText 'Pede atenção'); $level = "Warn" }
+        default { $label = (Get-WinForgeText 'Crítica'); $level = "Bad" }
+    }
 
     # Com alguma leitura faltando, uma nota alta não pode parecer um atestado: um antivírus que não respondeu (ou o
     # suporte do Windows) poderia esconder justamente o problema. O número continua o do que foi lido, mas sem o verde.
@@ -264,7 +309,7 @@ function Get-WinForgeHealthSummary {
     elseif ($count -eq 0) {
         $text = $(if ($unread.Count -gt 0) { (Get-WinForgeText 'Nada pedindo atenção no que foi lido.') } else { (Get-WinForgeText 'Nada pedindo atenção agora.') })
     }
-    elseif ([int](Get-WinForgeJsonValue -Object $Health -Name "Score" -Default 0) -ge 75) {
+    elseif ((Get-WinForgeHealthBand -Score ([int](Get-WinForgeJsonValue -Object $Health -Name "Score" -Default 0))) -in @("Great", "Good")) {
         # Com a nota no verde ("Seu PC está em ótima forma", ou "parece bem" quando algo ficou sem leitura), "pede atenção"
         # desdiria a frase de cima (e é o nome da faixa amarela): o que sobrou são detalhes, sem pressa. Vale a nota, e não
         # a cor: a leitura incompleta tira o verde, mas não muda o tamanho dos pontos.
@@ -282,6 +327,34 @@ function Get-WinForgeHealthSummary {
     }
 
     return $text
+}
+
+
+function Get-WinForgeHealthHeadline {
+    <#
+    A frase grande da nota de saúde no Início, pela faixa da nota (Get-WinForgeHealthBand), e não pelo rótulo traduzido.
+    Se parte do que entra na nota não pôde ser lida, uma nota alta não garante nada sobre essa parte: a frase fica mais
+    modesta ("parece bem"), e o resumo embaixo (Get-WinForgeHealthSummary) diz o que faltou. Sem a nota, o rótulo.
+    #>
+    param ($Health)
+
+    if ($null -eq $Health) { return "" }
+
+    $score = Get-WinForgeJsonValue -Object $Health -Name "Score" -Default $null
+    if ($null -eq $score) { return (Get-WinForgeText 'Saúde do PC: {0}' "$($Health.Label)") }
+
+    $band = Get-WinForgeHealthBand -Score ([int]$score)
+    $unread = @(Get-WinForgeJsonValue -Object $Health -Name "Unread" -Default @() | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+
+    if ($unread.Count -gt 0 -and $band -in @("Great", "Good")) { return (Get-WinForgeText 'Seu PC parece bem') }
+
+    switch ($band) {
+        "Great" { return (Get-WinForgeText 'Seu PC está em ótima forma') }
+        "Good" { return (Get-WinForgeText 'Seu PC está bem') }
+        "Attention" { return (Get-WinForgeText 'Seu PC pede atenção') }
+    }
+
+    return (Get-WinForgeText 'Seu PC precisa de cuidados')
 }
 
 
@@ -397,10 +470,14 @@ function Read-WinForgeHomeSession {
         # build (o WMI e o Registro não responderam), não há o que conferir: a nota diz que ficou sem essa leitura, em vez
         # de tratar o Windows como uma versão fora da lista.
         $support = $null
+        $catalog = $null
 
         if ($build -gt 0) {
             try {
-                $support = Get-WinForgeWindowsSupportStatus -Build $build
+                # O catálogo lido uma vez para o suporte e para as atualizações atrasadas (cada leitura abre e confere o
+                # arquivo baixado).
+                $catalog = Get-WinForgeCatalog
+                $support = Get-WinForgeWindowsSupportStatus -Build $build -Catalog $catalog
             }
             catch {
                 $support = $null
@@ -423,7 +500,7 @@ function Read-WinForgeHomeSession {
                 $issues += $supportIssue
                 $windowsLevel = "Warn"
                 $windowsDetail = $supportShort
-                $windowsText += " · $($supportIssue.Text.Substring(0, 1).ToLowerInvariant())$($supportIssue.Text.Substring(1))"
+                $windowsText += " · $(ConvertTo-WinForgeHomeInline -Text $supportIssue.Text -Keep @("Windows", [string]$support.Product))"
             }
 
             # Com o suporte em dia, falta saber se as atualizações chegaram: um Windows parado na atualização de meses
@@ -432,7 +509,7 @@ function Read-WinForgeHomeSession {
             if ([string]$support.State -in @("Supported", "EndingSoon", "Esu")) {
                 $lag = $null
 
-                try { $lag = Get-WinForgeWindowsUpdateLag -Build $build } catch { $lag = $null }
+                try { $lag = Get-WinForgeWindowsUpdateLag -Build $build -Catalog $catalog } catch { $lag = $null }
 
                 if ($lag -eq $true) {
                     $issues += New-WinForgeHealthIssue -Id "updates" -Text (Get-WinForgeText 'Faltam atualizações de segurança do Windows') -Weight $script:WinForgeHomeUpdateLagWeight -Target "updates.install" -ButtonText (Get-WinForgeText 'Atualizar')
@@ -458,10 +535,7 @@ function Read-WinForgeHomeSession {
     }
     catch {
         # Sem a sessão, o Windows fica sem leitura, e o suporte também (a nota avisa).
-        $notices = @()
-        $issues = @()
-        $unread = @($script:WinForgeHomeSupportLabel)
-        $facts = @(New-WinForgeHomeFact -Id "windows" -Text (Get-WinForgeText 'Não foi possível ler') -Level Muted)
+        return (New-WinForgeHomeStepFailure -Name "session")
     }
 
     return New-WinForgeHomeStepResult -Step "session" -Facts $facts -Notices $notices -Issues $issues -Unread $unread
@@ -474,7 +548,6 @@ function Read-WinForgeHomeDisk {
     # Limpeza rápida, que só cuida dos temporários e da Lixeira.
     $fact = $null
     $issues = @()
-    $unread = @()
 
     try {
         $space = Get-WinForgeSystemDriveSpace
@@ -515,19 +588,16 @@ function Read-WinForgeHomeDisk {
         }
     }
     catch {
-        $issues = @()
-        $unread = @($script:WinForgeHomeFactLabels["disk"])
-        $fact = New-WinForgeHomeFact -Id "disk" -Text (Get-WinForgeText 'Não foi possível ler') -Level Muted
+        return (New-WinForgeHomeStepFailure -Name "disk")
     }
 
-    return New-WinForgeHomeStepResult -Step "disk" -Facts @($fact) -Issues $issues -Unread $unread
+    return New-WinForgeHomeStepResult -Step "disk" -Facts @($fact) -Issues $issues
 }
 
 
 function Read-WinForgeHomeReboot {
     $fact = $null
     $issues = @()
-    $unread = @()
 
     try {
         if (Test-WinForgePendingReboot) {
@@ -539,12 +609,10 @@ function Read-WinForgeHomeReboot {
         }
     }
     catch {
-        $issues = @()
-        $unread = @($script:WinForgeHomeFactLabels["reboot"])
-        $fact = New-WinForgeHomeFact -Id "reboot" -Text (Get-WinForgeText 'Não foi possível ler') -Level Muted
+        return (New-WinForgeHomeStepFailure -Name "reboot")
     }
 
-    return New-WinForgeHomeStepResult -Step "reboot" -Facts @($fact) -Issues $issues -Unread $unread
+    return New-WinForgeHomeStepResult -Step "reboot" -Facts @($fact) -Issues $issues
 }
 
 
@@ -610,7 +678,6 @@ function Read-WinForgeHomeMaintenance {
 
     $fact = $null
     $issues = @()
-    $unread = @()
 
     try {
         $care = Get-WinForgeLastCare -Strict -Now $Now
@@ -682,12 +749,10 @@ function Read-WinForgeHomeMaintenance {
         }
     }
     catch {
-        $issues = @()
-        $unread = @($script:WinForgeHomeFactLabels["maintenance"])
-        $fact = New-WinForgeHomeFact -Id "maintenance" -Text (Get-WinForgeText 'Não foi possível ler') -Level Muted
+        return (New-WinForgeHomeStepFailure -Name "maintenance")
     }
 
-    return New-WinForgeHomeStepResult -Step "maintenance" -Facts @($fact) -Issues $issues -Unread $unread
+    return New-WinForgeHomeStepResult -Step "maintenance" -Facts @($fact) -Issues $issues
 }
 
 
@@ -738,8 +803,6 @@ function Read-WinForgeHomeSecurity {
 
         if ($null -eq $protection) { throw (Get-WinForgeText 'sem dados') }
 
-        # O aviso "antivírus sem leitura" é leitura que falhou, e não um ponto de atenção: o cartão diz "Leitura incompleta".
-        $warnings = @($protection.Findings | Where-Object { $_.Level -eq "Warning" -and [string](Get-WinForgeJsonValue -Object $_ -Name "Id" -Default "") -ne "antivirus-unreadable" })
         $antivirus = $protection.Antivirus
         $threats = $protection.Threats
         $mode = [string]$antivirus.Mode
@@ -795,8 +858,9 @@ function Read-WinForgeHomeSecurity {
 
         if ($incomplete) { $unread = @($script:WinForgeHomeFactLabels["security"]) }
 
-        $value = $(if ($warnings.Count -gt 0) { Format-WinForgeCount -Count $warnings.Count -One (Get-WinForgeText 'ponto de atenção') -Many (Get-WinForgeText 'pontos de atenção') } elseif ($incomplete) { (Get-WinForgeText 'Leitura incompleta') } else { (Get-WinForgeText 'Protegido') })
-        $level = $(if ($warnings.Count -gt 0 -or $incomplete) { "Warn" } else { "Ok" })
+        # O cartão conta os pontos que a nota lista (um antivírus sem leitura não é um ponto: é a "Leitura incompleta").
+        $value = $(if ($issues.Count -gt 0) { Format-WinForgeCount -Count $issues.Count -One (Get-WinForgeText 'ponto de atenção') -Many (Get-WinForgeText 'pontos de atenção') } elseif ($incomplete) { (Get-WinForgeText 'Leitura incompleta') } else { (Get-WinForgeText 'Protegido') })
+        $level = $(if ($issues.Count -gt 0 -or $incomplete) { "Warn" } else { "Ok" })
 
         # A frase inteira leva o nome de todos os antivírus: no cartão, um nome comprido termina em "...".
         $fact = New-WinForgeHomeFact -Id "security" -Text "$value · $fullDetail" -Value $value -Detail $detail -Level $level
@@ -805,9 +869,7 @@ function Read-WinForgeHomeSecurity {
         $fact | Add-Member -NotePropertyName AntivirusMode -NotePropertyValue $mode
     }
     catch {
-        $issues = @()
-        $unread = @($script:WinForgeHomeFactLabels["security"])
-        $fact = New-WinForgeHomeFact -Id "security" -Text (Get-WinForgeText 'Não foi possível ler') -Level Muted
+        return (New-WinForgeHomeStepFailure -Name "security")
     }
 
     return New-WinForgeHomeStepResult -Step "security" -Facts @($fact) -Issues $issues -Unread $unread
@@ -845,7 +907,7 @@ function Read-WinForgeHomeBattery {
         }
     }
     catch {
-        $fact = New-WinForgeHomeFact -Id "battery" -Text (Get-WinForgeText 'Sem bateria') -Level Muted -Visible $false
+        return (New-WinForgeHomeStepFailure -Name "battery")
     }
 
     return New-WinForgeHomeStepResult -Step "battery" -Facts @($fact)
@@ -985,7 +1047,8 @@ function Get-WinForgeSetupChecklist {
     (já feito), o item da navegação que o faz (NavId) e, quando o cartão roda algo diferente do item, Command. Visible:
     o cartão aparece (algum passo falta e ele não foi fechado). Ele fecha de vez com "Agora não" ou quando os três ficam
     feitos (a preferência SetupCardClosed): desligar o monitor depois não o traz de volta. Só leituras rápidas (arquivos e
-    registro), para o Início não esperar.
+    registro), para o Início não esperar; com o cartão fechado de vez, nem essas: ele não volta, e os passos ficam como
+    não feitos (Done só vale com o cartão à vista).
     ScheduleDone: a manutenção mensal desta pasta está agendada. Vem da leitura do Início (Read-WinForgeHomeSchedule), que
     consulta o Agendador de Tarefas fora da thread da janela e com prazo: um Agendador travado não congela a janela. A
     tarefa conta quando roda o WinForge desta pasta (uma que abre outra pasta, a extraída do zip ou uma que já foi apagada,
@@ -994,19 +1057,26 @@ function Get-WinForgeSetupChecklist {
     param ([bool]$ScheduleDone = $false)
 
     $closed = [bool](Get-WinForgeSetting -Name "SetupCardClosed" -Default $false)
-    $root = Get-WinForgeAppRoot
 
+    # Fechado de vez, o cartão não volta: ler os atalhos (pelo Shell do Windows) e o registro do monitor na thread da
+    # janela, a cada visita ao Início, não mudaria nada na tela.
     $shortcut = $false
-    try {
-        $shortcut = (@(Get-WinForgeShortcutState | Where-Object { $_.Exists -and $_.Current }).Count -gt 0) -or
-            (@(Get-WinForgeCommonShortcutPaths | Where-Object { Test-WinForgeShortcutOpens -Path $_.Path -Root $root }).Count -gt 0)
-    }
-    catch { $shortcut = $false }
-
     $monitor = $false
-    try { $monitor = ((Get-WinForgeAgentRunState) -eq "On") } catch { $monitor = $false }
+    $schedule = $false
 
-    $schedule = ((-not $closed) -and $ScheduleDone)
+    if (-not $closed) {
+        $root = Get-WinForgeAppRoot
+
+        try {
+            $shortcut = (@(Get-WinForgeShortcutState | Where-Object { $_.Exists -and $_.Current }).Count -gt 0) -or
+                (@(Get-WinForgeCommonShortcutPaths | Where-Object { Test-WinForgeShortcutOpens -Path $_.Path -Root $root }).Count -gt 0)
+        }
+        catch { $shortcut = $false }
+
+        try { $monitor = ((Get-WinForgeAgentRunState) -eq "On") } catch { $monitor = $false }
+
+        $schedule = $ScheduleDone
+    }
 
     $steps = @(
         [PSCustomObject]@{ Id = "shortcut"; Icon = "link"; Done = $shortcut; NavId = "app.shortcut"; Command = ""; Admin = $false
@@ -1045,14 +1115,9 @@ function Get-WinForgeHomeValueSummary {
     # A gravação já troca a entrada de uma execução gravada de novo (o RunId): cada entrada é uma manutenção.
     $runs = @(Get-WinForgeMaintenanceHistory | Where-Object { $null -ne $_ })
 
-    $freed = $null
-    $measured = @($runs | ForEach-Object { Get-WinForgeJsonValue -Object $_ -Name "Freed" } | Where-Object { $null -ne $_ })
-
-    if ($measured.Count -gt 0) {
-        $total = [int64]0
-        foreach ($bytes in $measured) { if ([int64]$bytes -gt 0) { $total += [int64]$bytes } }
-        if ($total -gt 0) { $freed = $total }
-    }
+    # A mesma soma do Histórico de manutenções (Get-WinForgeMaintenanceFreed), que não estoura com valores enormes.
+    $freed = (Get-WinForgeMaintenanceFreed -History $runs).Total
+    if ($null -ne $freed -and $freed -le 0) { $freed = $null }
 
     $changes = @(Get-WinForgeChanges)
     $undoable = @($changes | Where-Object { Test-WinForgeChangeUndoable -Change $_ }).Count

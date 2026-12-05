@@ -1,4 +1,7 @@
-﻿# O visual da janela do WinForge: as cores dos temas claro e escuro, os ícones (desenhos de traço numa caixa de 24 x 24)
+﻿# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Guilherme Henn
+
+# O visual da janela do WinForge: as cores dos temas claro e escuro, os ícones (desenhos de traço numa caixa de 24 x 24)
 # e a leitura da saída das ações para o resumo da tela de execução. Só dados e lógica, sem WPF: a janela
 # (WinForge.Gui.ps1) monta os controles a partir daqui, e tudo isto pode ser conferido fora do Windows.
 
@@ -7,7 +10,7 @@
 # ---------------------------------------------------------------------------
 
 # Cada chave vira um pincel <Chave>Brush nos recursos da janela (o XAML usa os mesmos nomes) e também é usada pelos
-# controles que o script monta. O desenho é o do WinForge 4.0 (R37): no escuro, um grafite frio (a janela #171A1C, a barra
+# controles que o script monta. O desenho é o do WinForge 4.0: no escuro, um grafite frio (a janela #171A1C, a barra
 # lateral um pouco mais clara, #1C2022, e os cartões #202527), o texto num branco quente (#F1EEE7) e a cor de destaque no
 # laranja da bigorna do ícone (#F49367, assets\WinForge.svg), com texto escuro por cima, como o Windows faz no modo escuro.
 # No claro, o mesmo arranjo em cinzas claros, e o laranja mais escuro (#B9501E), que passa de 4,5:1 com texto branco. O
@@ -32,7 +35,7 @@ $script:WinForgePalettes = @{
         AccentLine = "#E9B79E"; OnAccent = "#FFFFFF"; NavSelected = "#F6E4DA"; NavHover = "#E5E8E8"; Search = "#FAFBFB"
         Ok = "#0F7B0F"; Warn = "#9D5D00"; Bad = "#C42B1C"; OkSoft = "#DFF6DD"; OkLine = "#B5DFB2"
         WarnSoft = "#FFF4CE"; WarnLine = "#EDD28C"; BadSoft = "#FDE7E9"; BadLine = "#F2C2C6"; MutedSoft = "#F1F3F3"
-        MutedLine = "#E1E4E4"; Track = "#DDE1E1"; Knob = "#FFFFFF"; Shadow = "#000000"; Danger = "#C42B1C"
+        MutedLine = "#E1E4E4"; Track = "#DDE1E1"; Danger = "#C42B1C"
         DangerSoft = "#FDE7E9"; Thumb = "#848A8B"; ThumbHover = "#666C6D"; SwitchLine = "#848A8B"; SwitchKnobOff = "#525859"
         SwitchKnobOn = "#FFFFFF"; InputLine = "#848A8B"; ButtonLine = "#848A8B"; Hero = "#FFFFFF"; HeroPanel = "#F3F5F5"
         Bar = "#5C6465"
@@ -44,7 +47,7 @@ $script:WinForgePalettes = @{
         AccentLine = "#7C5140"; OnAccent = "#201D1B"; NavSelected = "#332B27"; NavHover = "#252A2C"; Search = "#22272A"
         Ok = "#95D3AE"; Warn = "#F2C462"; Bad = "#FF99A4"; OkSoft = "#1E2B25"; OkLine = "#355845"
         WarnSoft = "#33291A"; WarnLine = "#66532A"; BadSoft = "#3B2326"; BadLine = "#6E3A40"; MutedSoft = "#2A2F31"
-        MutedLine = "#3C4345"; Track = "#363D3E"; Knob = "#FFFFFF"; Shadow = "#000000"; Danger = "#FF99A4"
+        MutedLine = "#3C4345"; Track = "#363D3E"; Danger = "#FF99A4"
         DangerSoft = "#3B2326"; Thumb = "#8A9290"; ThumbHover = "#B0B7B5"; SwitchLine = "#9AA2A0"; SwitchKnobOff = "#CFD3D1"
         SwitchKnobOn = "#201D1B"; InputLine = "#8A9290"; ButtonLine = "#6E7574"; Hero = "#23292A"; HeroPanel = "#282F2F"
         Bar = "#B7BFBD"
@@ -100,8 +103,6 @@ $script:WinForgeIcons = @{
     "x" = "M 6.5 6.5 L 17.5 17.5 M 17.5 6.5 L 6.5 17.5"
     "chevron-right" = "M 9.5 6 L 15.5 12 L 9.5 18"
     "chevron-down" = "M 6 9.5 L 12 15.5 L 18 9.5"
-    "chevron-up" = "M 6 14.5 L 12 8.5 L 18 14.5"
-    "arrow-left" = "M 19 12 H 5 M 11 6 L 5 12 L 11 18"
     "external" = "M 14 4 H 20 V 10 M 20 4 L 11.5 12.5 M 18 14 V 19 A 1 1 0 0 1 17 20 H 5 A 1 1 0 0 1 4 19 V 7 A 1 1 0 0 1 5 6 H 10"
     "folder" = "M 3.5 7 A 1.5 1.5 0 0 1 5 5.5 H 9.5 L 11.5 7.5 H 19 A 1.5 1.5 0 0 1 20.5 9 V 17.5 A 1.5 1.5 0 0 1 19 19 H 5 A 1.5 1.5 0 0 1 3.5 17.5 Z"
     "copy" = "M 9 8.5 H 18.5 V 20 H 9 Z M 15 8.5 V 4 H 5.5 V 15.5 H 9"
@@ -246,7 +247,7 @@ function Get-WinForgeHighContrastPalette {
     foreach ($key in @($script:WinForgePalettes.Light.Keys)) { $palette[$key] = $text }
 
     foreach ($key in @("Window", "Sidebar", "Card", "CardHover", "Inset", "AccentCard", "NavSelected", "NavHover", "Search", "OkSoft",
-            "WarnSoft", "BadSoft", "MutedSoft", "DangerSoft", "Track", "Knob", "SwitchKnobOn", "Hero", "HeroPanel")) {
+            "WarnSoft", "BadSoft", "MutedSoft", "DangerSoft", "Track", "SwitchKnobOn", "Hero", "HeroPanel")) {
         $palette[$key] = $window
     }
 
@@ -254,7 +255,6 @@ function Get-WinForgeHighContrastPalette {
 
     $palette["OnAccent"] = [string]$Colors.HighlightText
     $palette["AccentText"] = $link
-    $palette["Shadow"] = "#000000"
 
     return $palette
 }
@@ -621,28 +621,6 @@ function Get-WinForgeHeroBand {
         Edge   = @(@($Start, 0.0), @($bottom, $Height))
         Trail  = @(@([Math]::Max(0.0, $Start - $Gap), 0.0), @([Math]::Max(0.0, $bottom - $Gap), $Height))
     }
-}
-
-
-function Get-WinForgeHealthHeadline {
-    # A frase grande da nota de saúde no Início. Se parte do que entra na nota não pôde ser lida, uma nota alta não
-    # garante nada sobre essa parte: a frase fica mais modesta ("parece bem") e o resumo embaixo diz o que faltou.
-    param ($Health)
-
-    if ($null -eq $Health) { return "" }
-
-    $unread = @(Get-WinForgeJsonValue -Object $Health -Name "Unread" -Default @())
-
-    if ($unread.Count -gt 0 -and [string]$Health.Label -in @((Get-WinForgeText 'Ótima'), (Get-WinForgeText 'Boa'), (Get-WinForgeText 'Incompleta'))) { return (Get-WinForgeText 'Seu PC parece bem') }
-
-    switch ([string]$Health.Label) {
-        (Get-WinForgeText 'Ótima') { return (Get-WinForgeText 'Seu PC está em ótima forma') }
-        (Get-WinForgeText 'Boa') { return (Get-WinForgeText 'Seu PC está bem') }
-        (Get-WinForgeText 'Pede atenção') { return (Get-WinForgeText 'Seu PC pede atenção') }
-        (Get-WinForgeText 'Crítica') { return (Get-WinForgeText 'Seu PC precisa de cuidados') }
-    }
-
-    return (Get-WinForgeText 'Saúde do PC: {0}' "$($Health.Label)")
 }
 
 

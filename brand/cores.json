@@ -1,0 +1,162 @@
+{
+  "nome": "WinForge",
+  "observacao": "As cores da marca. As da janela (temas claro e escuro) ficam em modules/GuiDesign.psm1 (Get-WinForgePalette); o CMYK é aproximado, sem perfil de cor.",
+  "marca": [
+    {
+      "id": "grafite",
+      "nome": "Grafite",
+      "hex": "#17191F",
+      "rgb": [
+        23,
+        25,
+        31
+      ],
+      "cmyk_aproximado": [
+        26,
+        19,
+        0,
+        88
+      ],
+      "uso": "O quadrado do ícone e os fundos escuros da marca."
+    },
+    {
+      "id": "bigorna",
+      "nome": "Branco bigorna",
+      "hex": "#F3F5F7",
+      "rgb": [
+        243,
+        245,
+        247
+      ],
+      "cmyk_aproximado": [
+        2,
+        1,
+        0,
+        3
+      ],
+      "uso": "O corpo da bigorna no ícone."
+    },
+    {
+      "id": "forja",
+      "nome": "Laranja forja",
+      "hex": "#F49367",
+      "rgb": [
+        244,
+        147,
+        103
+      ],
+      "cmyk_aproximado": [
+        0,
+        40,
+        58,
+        4
+      ],
+      "uso": "A face da bigorna e o destaque no fundo escuro (com texto escuro por cima)."
+    },
+    {
+      "id": "brasa",
+      "nome": "Laranja brasa",
+      "hex": "#B9501E",
+      "rgb": [
+        185,
+        80,
+        30
+      ],
+      "cmyk_aproximado": [
+        0,
+        57,
+        84,
+        27
+      ],
+      "uso": "O destaque no fundo claro: botões e a face da bigorna (com texto branco por cima)."
+    },
+    {
+      "id": "osso",
+      "nome": "Osso",
+      "hex": "#F1EEE7",
+      "rgb": [
+        241,
+        238,
+        231
+      ],
+      "cmyk_aproximado": [
+        0,
+        1,
+        4,
+        5
+      ],
+      "uso": "O texto e o nome no fundo escuro."
+    },
+    {
+      "id": "tinta",
+      "nome": "Tinta",
+      "hex": "#1B1E1F",
+      "rgb": [
+        27,
+        30,
+        31
+      ],
+      "cmyk_aproximado": [
+        13,
+        3,
+        0,
+        88
+      ],
+      "uso": "O texto e o nome no fundo claro."
+    },
+    {
+      "id": "fundo-claro",
+      "nome": "Fundo claro",
+      "hex": "#F5F6F6",
+      "rgb": [
+        245,
+        246,
+        246
+      ],
+      "cmyk_aproximado": [
+        0,
+        0,
+        0,
+        4
+      ],
+      "uso": "O fundo das páginas e da janela no tema claro."
+    },
+    {
+      "id": "fundo-escuro",
+      "nome": "Fundo escuro",
+      "hex": "#171A1C",
+      "rgb": [
+        23,
+        26,
+        28
+      ],
+      "cmyk_aproximado": [
+        18,
+        7,
+        0,
+        89
+      ],
+      "uso": "O fundo das páginas e da janela no tema escuro."
+    }
+  ],
+  "estado": [
+    {
+      "id": "ok",
+      "nome": "Tudo certo",
+      "claro": "#0F7B0F",
+      "escuro": "#95D3AE"
+    },
+    {
+      "id": "atencao",
+      "nome": "Atenção",
+      "claro": "#9D5D00",
+      "escuro": "#F2C462"
+    },
+    {
+      "id": "problema",
+      "nome": "Problema",
+      "claro": "#C42B1C",
+      "escuro": "#FF99A4"
+    }
+  ]
+}
