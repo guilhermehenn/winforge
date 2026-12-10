@@ -47,8 +47,12 @@ function Find-WinForgeBrokenShortcuts {
         [object[]]$Folders = @(Get-WinForgeShortcutFolders)
     )
 
+    # O destino de um atalho vem com as variáveis deste processo (%ProgramFiles%, %SystemRoot%): levadas para outro lugar
+    # por um programa da conta, os atalhos que funcionam pareceriam quebrados.
+    Assert-WinForgeFolderVariablesTrusted
+
     $found = @()
-    $windows = $(if (-not [string]::IsNullOrWhiteSpace($env:WINDIR)) { $env:WINDIR } else { $env:SystemRoot })
+    $windows = Get-WinForgeWindowsFolder
     $installerCache = $(if ($windows) { $windows.TrimEnd('\') + "\Installer" } else { "" })
 
     foreach ($folder in $Folders) {
@@ -330,11 +334,13 @@ function Find-WinForgeDuplicateGroups {
                 }
                 catch {
                     # Item removido ou inacessível durante a leitura.
+                    Write-Verbose "Duplicados, um item: $($_.Exception.Message)"
                 }
             }
         }
         catch {
             # Pasta inacessível: segue com as demais.
+            Write-Verbose "Duplicados, uma pasta: $($_.Exception.Message)"
         }
     }
 
@@ -807,10 +813,15 @@ function Get-WinForgeLeftoverNames {
 
 function Get-WinForgeLeftoverRoots {
     # As pastas onde os programas se instalam e guardam dados. Admin = remover ali pede Administrador; Data = é onde os
-    # programas guardam configurações, perfis e arquivos salvos (o AppData), e a tela avisa.
+    # programas guardam configurações, perfis e arquivos salvos (o AppData), e a tela avisa. Arquivos de Programas e
+    # ProgramData vêm também de onde o próprio Windows as anota, e não só das variáveis da conta.
     $roots = @()
+    $programFiles = Get-WinForgeProgramFilesFolders
 
     foreach ($entry in @(
+            @{ Path = [string]$programFiles.Native; Admin = $true; Data = $false },
+            @{ Path = [string]$programFiles.X86; Admin = $true; Data = $false },
+            @{ Path = (Get-WinForgeProgramDataFolder); Admin = $true; Data = $false },
             @{ Path = $env:ProgramFiles; Admin = $true; Data = $false },
             @{ Path = ${env:ProgramFiles(x86)}; Admin = $true; Data = $false },
             @{ Path = $env:ProgramData; Admin = $true; Data = $false },
@@ -1114,8 +1125,7 @@ function Find-WinForgeProgramLeftovers {
         }
 
         # A pergunta conta as pastas, como a dos duplicados conta as cópias: o caminho de cada uma está na lista logo acima,
-        # e só o nome repetiria "Firefox e Firefox" (a pasta do Local e a do Roaming). Antes, a frase de lista marcada
-        # (masculina) dizia "os 3 pastas marcados".
+        # e só o nome repetiria "Firefox e Firefox" (a pasta do Local e a do Roaming).
         $chosen = @($selection.Chosen)
         $question = (Get-WinForgeText 'Enviar {0} para a Lixeira?' "$(Format-WinForgeCount -Count $chosen.Count -One (Get-WinForgeText 'pasta') -Many (Get-WinForgeText 'pastas'))")
 
@@ -1199,7 +1209,8 @@ function Get-WinForgeWipeDriveText {
     $parts = @()
 
     try {
-        if ($id -ieq (Get-WinForgeSystemDriveLetter)) { $parts += (Get-WinForgeText 'a do Windows') }
+        # A do Windows pelo próprio Windows (Get-WinForgeSystemDrive), e não pela variável SystemDrive da conta.
+        if ($id -ieq (Get-WinForgeSystemDrive)) { $parts += (Get-WinForgeText 'a do Windows') }
     }
     catch {
         Write-Verbose "Unidade do Windows: $($_.Exception.Message)"

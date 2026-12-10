@@ -64,7 +64,8 @@ function New-WinForgeSpeedHttpClient {
         }
     }
     catch {
-        # Sem o proxy do sistema, segue com o padrão do HttpClient.
+        # Sem o proxy do sistema, segue com o padrão do HttpClient (o motivo no log detalhado).
+        Write-Verbose "Teste de velocidade, o proxy do sistema: $($_.Exception.Message)"
     }
 
     $client = [System.Net.Http.HttpClient]::new($handler)
@@ -182,10 +183,8 @@ function Get-WinForgePingReplies {
     Pinga os endereços todos ao mesmo tempo, Count vezes cada, uma rodada por segundo, como o ping do Windows. Devolve uma
     tabela com, para cada endereço, os tempos de ida e volta (ms) das respostas que voltaram. Usa a classe Ping do .NET
     (pedidos de eco ICMP), a mesma nos dois PowerShell: cada pedido espera até TimeoutMilliseconds, e um nome que não vira
-    endereço, uma falha no envio ou um tempo esgotado contam como pacote perdido. Antes, o Test-Connection pingava um
-    endereço depois do outro (cerca de 4 s por endereço com a internet funcionando, e mais sem ela), e cada versão do
-    PowerShell devolvia as respostas de um jeito. Activity: o andamento das rodadas na barra de progresso; quem chama a
-    encerra.
+    endereço, uma falha no envio ou um tempo esgotado contam como pacote perdido. Activity: o andamento das rodadas na
+    barra de progresso; quem chama a encerra.
     #>
     param (
         [Parameter(Mandatory)]
@@ -687,9 +686,9 @@ function Test-WinForgePing {
         }
 
         # Os nomes viram endereços antes, todos juntos e com prazo (Resolve-WinForgeDnsNames), e o ping vai direto ao
-        # endereço: pelo nome, cada pacote perguntava ao DNS de novo, e com o DNS fora do ar (o problema que o teste existe
-        # para achar) cada rodada esperava o Windows desistir dele, cerca de 10 segundos, e o teste levava perto de um
-        # minuto. Um nome sem endereço não é pingado: os pacotes dele contam como perdidos, como antes.
+        # endereço: pelo nome, cada pacote perguntaria ao DNS de novo, e com o DNS fora do ar (o problema que o teste
+        # existe para achar) cada rodada esperaria o Windows desistir dele, cerca de 10 segundos. Um nome sem endereço
+        # não é pingado: os pacotes dele contam como perdidos.
         $addresses = @{}
 
         try {
@@ -830,8 +829,7 @@ function Get-WinForgeManualDnsAdapters {
     um Pi-hole, um DNS de filtro para a família, o da empresa ou o que o próprio WinForge gravou. O "netsh int ip reset"
     refaz as chaves do TCP/IP em que esses servidores ficam, e eles se perderiam. Devolve Alias e Unknown (o DNS não pôde
     ser lido: conta junto, pelo lado seguro). Sem a lista dos adaptadores (o Windows sem responder no prazo, um erro do
-    WMI), uma entrada só, com Unread: não dá para saber se há DNS posto à mão, e o reparo fica do lado seguro. Antes, a
-    lista vazia parecia "nenhum DNS fixo", e o reset do TCP/IP rodava.
+    WMI), uma entrada só, com Unread: não dá para saber se há DNS posto à mão, e o reparo fica do lado seguro.
     #>
     $read = Get-WinForgeDnsAdapters -Status
 
@@ -870,13 +868,50 @@ function Invoke-WinForgeNetworkDnsOnly {
 }
 
 
+function Get-WinForgeWindowsRemoteSession {
+    <#
+    O que o próprio Windows diz agora da sessão: $true numa sessão da Área de Trabalho Remota, $false na do console e $null
+    sem a resposta dele (fora do Windows). Como a Microsoft indica: GetSystemMetrics com SM_REMOTESESSION (aqui
+    pela SystemInformation.TerminalServerSession, que o chama) e, porque ele diz "local" numa sessão remota com o RemoteFX,
+    a sessão que está no console do PC (GlassSessionId): outra sessão é remota.
+    #>
+    try {
+        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+        if ([System.Windows.Forms.SystemInformation]::TerminalServerSession) { return $true }
+
+        $glass = Get-WinForgeRegistryValueOrNull -Path "HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server" -Name "GlassSessionId"
+        if ($null -ne $glass) { return ([int][System.Diagnostics.Process]::GetCurrentProcess().SessionId -ne [int]$glass) }
+
+        return $false
+    }
+    catch {
+        Write-Verbose "Área de Trabalho Remota: $($_.Exception.Message)"
+        return $null
+    }
+}
+
+
+function Test-WinForgeRemoteSession {
+    <#
+    Se o PC está sendo usado pela Área de Trabalho Remota: pelo que o Windows diz agora
+    (Get-WinForgeWindowsRemoteSession) ou pela variável SESSIONNAME ("RDP-Tcp#..."). Sozinha, a variável não basta: ela
+    é a do começo da sessão, e quem entrou no PC e depois se conectou de longe continua com "Console" nos programas que
+    abre (eles herdam o ambiente do Explorador); e ela pode faltar. Basta um dos dois: na dúvida, o reparo de rede fica
+    do lado cuidadoso.
+    #>
+    if ([string]$env:SESSIONNAME -like "RDP-*") { return $true }
+
+    return ($true -eq (Get-WinForgeWindowsRemoteSession))
+}
+
+
 function Get-WinForgeNetworkHoldReason {
     <#
     O motivo para o reparo de manutenção não derrubar a conexão: o PC usado pela Área de Trabalho Remota ou uma VPN
     ligada (as do Windows, por Get-VpnConnection, e as de programas, pelo adaptador de rede deles: OpenVPN, WireGuard,
     AnyConnect, GlobalProtect, FortiClient e outras). "" quando nada impede. Sem como ler, não impede.
     #>
-    if ([string]$env:SESSIONNAME -like "RDP-*") { return (Get-WinForgeText 'o PC está sendo usado pela Área de Trabalho Remota') }
+    if (Test-WinForgeRemoteSession) { return (Get-WinForgeText 'o PC está sendo usado pela Área de Trabalho Remota') }
 
     if (Get-Command Get-VpnConnection -ErrorAction SilentlyContinue) {
         foreach ($scope in @($false, $true)) {
@@ -1182,7 +1217,7 @@ function Invoke-WinForgeNetworkRepair {
     # Pela Área de Trabalho Remota ou por uma VPN, a pessoa perde justamente a conexão por onde está: o aviso vem antes da
     # pergunta.
     if (-not $Embedded) {
-        if ([string]$env:SESSIONNAME -like "RDP-*") {
+        if (Test-WinForgeRemoteSession) {
             Write-WinForgeStatus -Type Warning -Notice -Message (Get-WinForgeText 'Este PC está sendo usado pela Área de Trabalho Remota: o reparo derruba a conexão, e o acesso remoto pode não voltar sozinho.')
         }
         elseif (-not [string]::IsNullOrWhiteSpace((Get-WinForgeNetworkHoldReason))) {
@@ -1250,14 +1285,16 @@ function Invoke-WinForgeNetworkRepair {
         }
         finally {
             Write-Progress -Activity (Get-WinForgeText 'Reparando a rede') -Completed
+
+            # O que rodou entra no Histórico de mudanças (o Winsock e o TCP/IP refeitos mudam a pilha de rede do
+            # Windows). No finally: parar no meio (renovar o IP pode esperar o roteador) não deixa sem anotação o que já
+            # rodou.
+            $ran = @($steps | Where-Object { $_.Kind -ne "Failed" } | ForEach-Object { [string]$_.Etapa })
+            if ($ran.Count -gt 0) { [void](Add-WinForgeChange -Action $title -Text (Join-WinForgeList -Items $ran)) }
         }
 
         $failedSteps = @($steps | Where-Object { $_.Kind -eq "Failed" })
         $restart = @{ RebootRequired = $needsRestart }
-
-        # O que rodou entra no Histórico de mudanças (o Winsock e o TCP/IP refeitos mudam a pilha de rede do Windows).
-        $ran = @($steps | Where-Object { $_.Kind -ne "Failed" } | ForEach-Object { [string]$_.Etapa })
-        if ($ran.Count -gt 0) { [void](Add-WinForgeChange -Action $title -Text (Join-WinForgeList -Items $ran)) }
 
         if ($steps.Count -gt 0 -and $failedSteps.Count -eq $steps.Count) {
             # Nada foi executado com sucesso: conferir a conexão só faria esperar, e não há o que reiniciar.
@@ -1405,10 +1442,10 @@ function Get-WinForgeSteadyMbps {
     <#
     A velocidade de um download depois do arranque da conexão, em Mbps. Toda conexão TCP começa devagar e acelera nos
     primeiros instantes; numa internet rápida, os 25 MB do teste chegam em menos de um segundo, e esse começo sozinho
-    derrubava o resultado. O arranque acaba na primeira amostra com WarmupSeconds de transferência ou WarmupBytes recebidos;
-    a velocidade é a do que veio depois. Quando o que veio depois é curto demais (menos de 0,1 s), ou nada veio, vale a conta
-    inteira, como antes. Samples: objetos com Seconds (desde o início da transferência) e Bytes (total recebido até ali),
-    em ordem.
+    derrubaria o resultado. O arranque acaba na primeira amostra com WarmupSeconds de transferência ou WarmupBytes
+    recebidos; a velocidade é a do que veio depois. Quando o que veio depois é curto demais (menos de 0,1 s), ou nada
+    veio, vale a conta inteira. Samples: objetos com Seconds (desde o início da transferência) e Bytes (total recebido
+    até ali), em ordem.
     #>
     param (
         [AllowEmptyCollection()][object[]]$Samples = @(),

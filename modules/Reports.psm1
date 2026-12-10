@@ -13,8 +13,9 @@ function Get-WinForgeReportSystemItems {
 
     $system = Get-WinForgeCimOrNull -ClassName "Win32_ComputerSystem" | Select-Object -First 1
 
-    @{ Label = (Get-WinForgeText 'Computador'); Value = $(if ([string]::IsNullOrWhiteSpace($env:COMPUTERNAME)) { [Environment]::MachineName } else { $env:COMPUTERNAME }) }
-    @{ Label = (Get-WinForgeText 'Usuário'); Value = $(if ([string]::IsNullOrWhiteSpace($env:USERNAME)) { [Environment]::UserName } else { $env:USERNAME }) }
+    # Como o Windows os conhece, e não pelas variáveis, que um programa da conta troca: o relatório vai a outra pessoa.
+    @{ Label = (Get-WinForgeText 'Computador'); Value = (Get-WinForgeComputerName) }
+    @{ Label = (Get-WinForgeText 'Usuário'); Value = (Get-WinForgeUserName) }
 
     # Fabricante e modelo do PC, como em Sobre este PC: é o que um técnico pergunta primeiro (drivers, BIOS, garantia).
     $machine = Get-WinForgeMachineModelText -System $system
@@ -134,9 +135,22 @@ function Get-WinForgeReportDiskItems {
 
 function Get-WinForgeReportTweakItems {
     $items = @()
+    $overview = @(Get-WinForgeTweakOverview)
 
-    foreach ($tweak in @(Get-WinForgeTweakOverview)) {
+    # Elevado com outra conta, o estado de um ajuste do perfil do usuário seria o do perfil dessa conta: como na página
+    # e no menu de texto, a linha diz "Outra conta", e uma linha no alto da seção diz por quê.
+    if (@($overview | Where-Object { [bool](Get-WinForgeJsonValue -Object $_ -Name "OtherAccount" -Default $false) }).Count -gt 0) {
+        $user = [string](Get-WinForgeJsonValue -Object (Get-WinForgeSessionInfo) -Name "User" -Default "")
+        $items += @{ Label = (Get-WinForgeText 'Outra conta'); Value = (Get-WinForgeText '{0}: os ajustes do perfil do usuário ficam de fora' "$user") }
+    }
+
+    foreach ($tweak in $overview) {
         # Como na janela: o recurso do Windows e se ele está ativado ou desativado agora.
+        if ([bool](Get-WinForgeJsonValue -Object $tweak -Name "OtherAccount" -Default $false)) {
+            $items += @{ Label = $tweak.Name; Value = (Get-WinForgeText 'Outra conta') }
+            continue
+        }
+
         $items += @{ Label = $tweak.Name; Value = (Get-WinForgeTweakSwitchState -Status $tweak.Status -Inverted ([bool]$tweak.Inverted)).Caption }
     }
 
@@ -379,7 +393,8 @@ function Get-WinForgeReportSections {
     if ($null -ne $maintenance) {
         $title = (Get-WinForgeText 'Última manutenção')
 
-        try { $title += " ($(Format-WinForgeDateTime -When $maintenance.StartedAt))" } catch { }
+        # Uma data ilegível no arquivo da manutenção deixa o título sem ela (o motivo no log detalhado).
+        try { $title += " ($(Format-WinForgeDateTime -When $maintenance.StartedAt))" } catch { Write-Verbose "Relatório, a data da manutenção: $($_.Exception.Message)" }
 
         $sections += New-WinForgeReportSection -Title $title -Build { Get-WinForgeReportMaintenanceItems -Maintenance $maintenance }
     }
@@ -971,7 +986,7 @@ function New-WinForgeSupportPackage {
             $included += (Get-WinForgeText 'verificação rápida do PC')
         }
         catch {
-            Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'A verificação rápida do PC ficou de fora: {0}' "$(([string]$_.Exception.Message).TrimEnd('.'))")
+            Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'A verificação rápida do PC ficou de fora: {0}.' "$(([string](ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message))).Trim().TrimEnd('.'))")
         }
 
         # Os 10 logs mais recentes, o tempo de abertura e as partes da janela que não puderam ser mostradas. Só de uma pasta de
@@ -1043,13 +1058,19 @@ function New-WinForgeSupportPackage {
             -Headline (Get-WinForgeText 'Pacote de suporte salvo') -Note (Get-WinForgeText '{0} está em {1}. Mande esse arquivo a quem vai ajudar.' "$(Split-Path -Leaf $path)" "$folder")
 
         if (Confirm-WinForgeAction -Message (Get-WinForgeText 'Mostrar o arquivo na pasta?') -DefaultKey S -YesLabel (Get-WinForgeText 'Mostrar') -NoLabel (Get-WinForgeText 'Agora não')) {
-            try { Start-Process -FilePath "explorer.exe" -ArgumentList "/select,`"$path`"" -ErrorAction Stop } catch { Write-Verbose "Explorador: $($_.Exception.Message)" }
+            try {
+                Start-Process -FilePath "explorer.exe" -ArgumentList "/select,`"$path`"" -ErrorAction Stop
+            }
+            catch {
+                Write-WinForgeStatus -Type Warning -Notice -Message (Get-WinForgeText 'Não foi possível abrir a pasta: {0}' "$($_.Exception.Message)")
+            }
         }
     }
     catch {
-        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível criar o pacote de suporte: {0}' "$(([string]$_.Exception.Message).TrimEnd('.'))")
-        $final = Set-WinForgeResultView -Result (New-WinForgeResult -Kind Failed -Detail ([string]$_.Exception.Message).TrimEnd('.') -Title $title) `
-            -Headline (Get-WinForgeText 'O pacote de suporte não foi criado') -Note (Format-WinForgeReasonNote -Text $_.Exception.Message)
+        $reason = ([string](ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message))).Trim().TrimEnd('.')
+        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível criar o pacote de suporte: {0}.' "$reason")
+        $final = Set-WinForgeResultView -Result (New-WinForgeResult -Kind Failed -Detail $reason -Title $title) `
+            -Headline (Get-WinForgeText 'O pacote de suporte não foi criado') -Note (Format-WinForgeReasonNote -Text $reason) -Next "app.support" -NextLabel (Get-WinForgeText 'Tentar de novo')
     }
     finally {
         Remove-WinForgeFolder -Path $staging -Quiet

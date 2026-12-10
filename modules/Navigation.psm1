@@ -101,8 +101,8 @@ function Get-WinForgeNavigation {
     # O histórico e o Agendador de Tarefas não viram linha (Unlisted), mas a busca e o console chegam neles.
     $pages += New-WinForgeNavPage -Id "maintenance" -Title (Get-WinForgeText 'Manutenção') -Summary (Get-WinForgeText 'Cuide do PC e volte atrás se algo der errado.') -Items @(
         (New-WinForgeNavItem -Id "maintenance.recommended" -Label (Get-WinForgeText 'Otimizar') -ButtonText (Get-WinForgeText 'Otimizar agora') -Group (Get-WinForgeText 'Cuidar do PC') -Admin -Accent `
-            -Keywords (Get-WinForgeText 'manutenção recomendada completa profunda windows acelerar lento tudo guiada limpeza reparo atualizar') `
-            -Description (Get-WinForgeText 'A manutenção completa, em ordem; pode passar de uma hora') -Detail (Get-WinForgeText 'A manutenção completa do PC, em ordem; pode levar mais de uma hora') -Command "Invoke-WinForgeRecommendedMaintenance"),
+            -Keywords (Get-WinForgeText 'manutenção recomendada completa rápida leve profunda windows acelerar lento tudo guiada limpeza reparo atualizar') `
+            -Description (Get-WinForgeText 'Rápida, recomendada ou completa; você escolhe ao começar') -Detail (Get-WinForgeText 'A manutenção do PC em três níveis: a rápida, em minutos; a recomendada, para todo mês; e a completa, com o reparo e as revisões') -Command "Invoke-WinForgeRecommendedMaintenance"),
         (New-WinForgeNavItem -Id "maintenance.checkup" -Label (Get-WinForgeText 'Verificar o PC') -Group (Get-WinForgeText 'Cuidar do PC') -Admin `
             -Keywords (Get-WinForgeText 'escanear examinar scan check-up checkup diagnóstico um clique corrigir problemas saúde') `
             -Description (Get-WinForgeText 'Confere o PC e corrige num clique o que é seguro') -Detail (Get-WinForgeText 'Confere o PC em uma passada e corrige, num clique, o que é seguro') -Command "Invoke-WinForgeCheckup"),
@@ -152,11 +152,11 @@ function Get-WinForgeNavigation {
             -Keywords (Get-WinForgeText 'ram memória mdsched pente defeito tela azul memtest teste') `
             -Description (Get-WinForgeText 'Testa a memória (RAM) no próximo reinício') -Detail (Get-WinForgeText 'Testa a memória (RAM) no próximo reinício; o resultado aparece depois') -Command "Start-WinForgeMemoryTest"),
         (New-WinForgeNavItem -Id "diagnostics.events" -Label (Get-WinForgeText 'Eventos críticos (7 dias)') -Group (Get-WinForgeText 'Funcionamento do Windows') `
-            -Keywords (Get-WinForgeText 'erro tela azul preta travou travando travamento queda de energia falha log reiniciando reiniciou desligando desligou visualizador de eventos eventvwr') `
+            -Keywords (Get-WinForgeText 'erro tela azul preta travou travando travamento queda de energia falha log reiniciando reiniciou reinício inesperado desligando desligou visualizador de eventos eventvwr') `
             -Description (Get-WinForgeText 'Quedas de energia, tela azul, erros de disco e de hardware') -Command "Show-WinForgeCriticalEvents"),
         (New-WinForgeNavItem -Id "diagnostics.blue-screens" -Label (Get-WinForgeText 'Telas azuis') -Group (Get-WinForgeText 'Funcionamento do Windows') `
-            -Keywords (Get-WinForgeText 'tela azul bsod bugcheck stop code erro travou reiniciou reiniciando reinicia sozinho minidump') `
-            -Description (Get-WinForgeText 'Dos últimos 90 dias, com a causa provável') -Detail (Get-WinForgeText 'As telas azuis dos últimos 90 dias, com a causa provável e o que fazer') -Command "Show-WinForgeBlueScreens"),
+            -Keywords (Get-WinForgeText 'tela azul tela preta bsod bugcheck stop code erro travou reiniciou reiniciando reinicia sozinho reinício inesperado minidump') `
+            -Description (Get-WinForgeText 'Dos últimos 90 dias, com a causa provável') -Detail (Get-WinForgeText 'As telas azuis (ou pretas) dos últimos 90 dias, com a causa provável e o que fazer') -Command "Show-WinForgeBlueScreens"),
         (New-WinForgeNavItem -Id "diagnostics.pending-reboot" -Label (Get-WinForgeText 'Reinício pendente') -Group (Get-WinForgeText 'Funcionamento do Windows') `
             -Keywords (Get-WinForgeText 'reiniciar reboot restart') `
             -Description (Get-WinForgeText 'O que espera um reinício e se ele é mesmo necessário') -Detail (Get-WinForgeText 'O que está esperando um reinício, se ele é mesmo necessário, e reiniciar quando quiser') -Command "Show-WinForgePendingReboot"),
@@ -335,7 +335,7 @@ function Get-WinForgeNavigation {
             -Keywords (Get-WinForgeText 'winget não encontrado não reconhecido sumiu falta app installer registrar consertar') `
             -Description (Get-WinForgeText 'Registra de novo o winget quando ele some do PC') -Detail (Get-WinForgeText 'Registra de novo o winget para esta conta, como a Microsoft indica; se não resolver, abre a Microsoft Store') -Command "Repair-WinForgeWinget"),
         # A mesma ação de Desempenho > Gerenciar inicialização, com as mesmas frases e palavras de busca: a busca, que mostra
-        # uma ação uma vez só, traz sempre a de Desempenho, a casa dela (antes, a palavra decidia qual das duas aparecia).
+        # uma ação uma vez só, traz sempre a de Desempenho, a casa dela.
         (New-WinForgeNavItem -Id "software.startup-manager" -Label (Get-WinForgeText 'Gerenciar inicialização') -Group (Get-WinForgeText 'Inicialização e recursos') `
             -Keywords (Get-WinForgeText 'programas iniciam abrem junto boot demora msconfig desativar reativar lento lenta lentidão startup abrir iniciar com o windows') `
             -Description (Get-WinForgeText 'O que abre junto com o Windows; desligue o que não precisa') -Detail (Get-WinForgeText 'O que abre junto com o Windows; desligar o que não precisa deixa o PC leve desde o início') -Command "Set-WinForgeStartupItems"),
@@ -651,6 +651,12 @@ $script:WinForgeSearchNegations = @("des", "re", "in", "im", "dis")
 # As terminações que Get-WinForgeSearchStem tira (da mais longa para a mais curta).
 $script:WinForgeSearchSuffixes = @("acoes", "acao", "mentos", "mento", "ando", "endo", "indo", "ados", "adas", "ado", "ada", "idos", "idas", "ido", "ida", "ar", "er", "ir", "am", "em", "s")
 
+# O singular e o plural que não começam igual (cada par: a terminação do singular e a do plural), para
+# Get-WinForgeSearchNumberForms: "nível" e "níveis", "sessão" e "sessões", "item" e "itens". O singular que é o começo do
+# plural ("erro" e "erros") a busca já acha pelo começo da palavra; os pares assim ("r res") servem a quem digita o plural
+# de uma palavra que a tela só tem no singular ("leitores" acha "leitor").
+$script:WinForgeSearchPlurals = @("ao oes", "ao aes", "ao aos", "al ais", "el eis", "il eis", "il is", "ol ois", "ul uis", "m ns", "r res", "z zes", "s ses")
+
 # As mesmas tabelas em inglês e espanhol (as de cima são as do português): a busca procura no texto da tela, que está no
 # idioma da interface, então as palavras de ligação, os sinônimos e as terminações são as desse idioma. Sem acento, como
 # a busca compara (ConvertTo-WinForgeSearchText).
@@ -665,6 +671,7 @@ $script:WinForgeSearchLanguageTables = @{
         SoftWords = @("pc", "computer", "laptop")
         Negations = @("dis", "un", "de", "re", "in", "im")
         Suffixes  = @("ations", "ation", "ments", "ment", "ings", "ing", "ers", "ied", "ies", "ed", "er", "es", "s")
+        Plurals   = @("y ies")
         Synonyms  = @(
             "disable deactivate hide",
             "disable deactivate off",
@@ -687,6 +694,7 @@ $script:WinForgeSearchLanguageTables = @{
         SoftWords = @("pc", "computadora", "ordenador", "equipo")
         Negations = @("des", "re", "in", "im", "dis")
         Suffixes  = @("aciones", "acion", "mientos", "miento", "ando", "iendo", "ados", "adas", "ado", "ada", "idos", "idas", "ido", "ida", "ar", "er", "ir", "an", "en", "s")
+        Plurals   = @("z ces", "n nes", "l les", "r res", "d des", "s ses", "y yes", "j jes")
         Synonyms  = @(
             "desactivar deshabilitar ocultar esconder",
             "desactivar deshabilitar apagar",
@@ -789,8 +797,8 @@ function Get-WinForgeSearchStem {
 
 
 function Get-WinForgeSearchTable {
-    # Uma das tabelas da busca (StopWords, SoftWords, Negations, Suffixes, Synonyms) no idioma da interface.
-    param ([Parameter(Mandatory)][ValidateSet("StopWords", "SoftWords", "Negations", "Suffixes", "Synonyms")][string]$Name)
+    # Uma das tabelas da busca (StopWords, SoftWords, Negations, Suffixes, Plurals, Synonyms) no idioma da interface.
+    param ([Parameter(Mandatory)][ValidateSet("StopWords", "SoftWords", "Negations", "Suffixes", "Plurals", "Synonyms")][string]$Name)
 
     $language = Get-WinForgeLanguage
 
@@ -801,8 +809,37 @@ function Get-WinForgeSearchTable {
         "SoftWords" { return @($script:WinForgeSearchSoftWords) }
         "Negations" { return @($script:WinForgeSearchNegations) }
         "Suffixes" { return @($script:WinForgeSearchSuffixes) }
+        "Plurals" { return @($script:WinForgeSearchPlurals) }
         default { return @($script:WinForgeSearchSynonyms) }
     }
+}
+
+
+function Get-WinForgeSearchNumberForms {
+    # As outras formas de uma palavra, do singular para o plural e do plural para o singular, pelas terminações do idioma
+    # (Plurals): "nivel" dá "niveis", "sessoes" dá "sessao", "monitores" dá "monitor". Só palavras de 4 letras ou mais,
+    # sobrando ao menos 2 do começo. Algumas formas não existem; quem usa fica só com as que estão no índice.
+    param ([Parameter(Mandatory)][AllowEmptyString()][string]$Token)
+
+    $forms = New-Object System.Collections.ArrayList
+
+    if ($Token.Length -lt 4) { return @() }
+
+    foreach ($pair in @(Get-WinForgeSearchTable -Name "Plurals")) {
+        $parts = ([string]$pair).Split([char]32)
+        $singular = $parts[0]
+        $plural = $parts[1]
+        $candidates = @()
+
+        if ($Token.EndsWith($plural) -and $Token.Length -ge $plural.Length + 2) { $candidates += $Token.Substring(0, $Token.Length - $plural.Length) + $singular }
+        if ($Token.EndsWith($singular) -and $Token.Length -ge $singular.Length + 2) { $candidates += $Token.Substring(0, $Token.Length - $singular.Length) + $plural }
+
+        foreach ($candidate in $candidates) {
+            if ($candidate -ne $Token -and -not $forms.Contains($candidate)) { [void]$forms.Add($candidate) }
+        }
+    }
+
+    return @($forms)
 }
 
 
@@ -894,6 +931,7 @@ function New-WinForgeSearchEntry {
         PageTitle   = $PageTitle
         Label       = $Label
         Description = $Description
+        More        = $More
         Item        = $Item
         Tweak       = $Tweak
         Section     = $Section
@@ -994,8 +1032,9 @@ function Get-WinForgeSearchTweakEntries {
 
 
 function Get-WinForgeSearchIndex {
-    # As entradas pesquisáveis, na ordem em que empatam: ações e atalhos de todas as páginas (na ordem da barra lateral),
-    # as partes de página que a busca acha (a Aparência) e, por último, os ajustes do Windows.
+    # As entradas pesquisáveis, na ordem em que empatam: ações e atalhos de todas as páginas (na ordem da tabela de
+    # navegação, a do menu de texto; só a barra lateral agrupa as páginas por assunto), as partes de página que a busca
+    # acha (a Aparência) e, por último, os ajustes do Windows.
     if ($null -eq $script:WinForgeSearchIndex) {
         $entries = New-Object System.Collections.ArrayList
         $order = 0
@@ -1241,14 +1280,16 @@ function Get-WinForgeSearchCorrection {
 function Get-WinForgeSearchDisplayWord {
     # Como uma palavra do índice (sem acento e em minúsculas, como a busca compara) aparece escrita na janela:
     # "atualizacoes" é "atualizações", "antivirus" é "antivírus". Uma palavra que só existe sem acento (das palavras-chave)
-    # fica como está. O mapa sai dos nomes, das frases e dos títulos das páginas, uma vez por índice.
+    # fica como está. O mapa sai dos nomes, das frases e dos títulos das páginas e, por último, da frase inteira de cada
+    # item (Detail, que a busca também lê: "otimizacao" é "otimização", "niveis" é "níveis"), uma vez por índice.
     param ([Parameter(Mandatory)][AllowEmptyString()][string]$Word)
 
     $entries = Get-WinForgeSearchIndex
 
     if ($null -eq $script:WinForgeSearchDisplayWords) {
         $map = @{}
-        $texts = @(foreach ($entry in $entries) { [string]$entry.Label; [string]$entry.Description }) + @(foreach ($page in (Get-WinForgeSearchPageIndex)) { [string]$page.Title })
+        $texts = @(foreach ($entry in $entries) { [string]$entry.Label; [string]$entry.Description }) + @(foreach ($page in (Get-WinForgeSearchPageIndex)) { [string]$page.Title }) +
+            @(foreach ($entry in $entries) { [string]$entry.More })
 
         foreach ($text in $texts) {
             foreach ($match in [regex]::Matches($text.ToLowerInvariant(), '[\p{L}\p{M}]+')) {
@@ -1612,12 +1653,14 @@ function Search-WinForgeNavigation {
     <#
     Procura nas ações, atalhos, páginas e ajustes do Windows pelo texto digitado (pontuação em Find-WinForgeSearchHits).
     Quando nada tem todas as palavras, a busca tenta, nesta ordem: separar as partes de uma palavra com hífen
-    ("limpeza-rápida"), trocar uma palavra que não existe no índice pela mais parecida (erro de digitação; Corrected diz a
-    busca corrigida, com a grafia da janela) e aceitar o que tem parte das palavras (Partial, com os que têm mais palavras
-    primeiro). A mesma ação em duas páginas aparece uma vez só. Devolve Kind (Item | Tweak |
+    ("limpeza-rápida"), trocar uma palavra que o índice só tem no outro número quando um não começa pelo outro ("nível"
+    acha "níveis"), trocar uma palavra que não existe no índice pela mais parecida (erro de digitação) e aceitar o que
+    tem parte das palavras (Partial, com os que têm mais palavras primeiro). As duas trocas ficam em Corrected (a busca
+    corrigida, com a grafia da janela). A mesma ação em duas páginas aparece uma vez só. Devolve Kind (Item | Tweak |
     Page), PageId, PageTitle, Label, Description, Item (ou Tweak), Section, Score, Rank, Accent, Order, Partial e Corrected,
-    do melhor para o pior; empates: as páginas, depois as ações, os atalhos do Windows e os ajustes, e então a ordem da
-    barra lateral e de cada página (que vai do mais seguro ao que mexe mais fundo). -First limita a quantidade.
+    do melhor para o pior; empates: as páginas, depois as ações, os atalhos do Windows e os ajustes, e então a ordem das
+    páginas na tabela de navegação (a do menu de texto) e a de cada página (que vai do mais seguro ao que mexe mais
+    fundo). -First limita a quantidade.
     #>
     param (
         [AllowEmptyString()][AllowNull()][string]$Query,
@@ -1649,6 +1692,41 @@ function Search-WinForgeNavigation {
         }
     }
 
+    # Uma palavra que não começa nenhuma do índice (nem pelo singular simples, nem pelo radical, nem por um sinônimo), mas
+    # que ele tem no outro número, quando o plural não começa pelo singular ("nível" e "níveis", "sessões" e "sessão",
+    # "monitores" e "monitor"): vale a forma do índice, só quando ela está nele como palavra inteira ("conexões" vale assim
+    # mesmo estando no meio de "desconexões"). Como numa correção, a linha sob o título diz a palavra usada, e o Enter não
+    # roda uma ação por ela (a forma trocada pode ser de uma palavra digitada errado: "flushdm" vira "flushdns").
+    $number = @{}
+
+    if ($hits.Count -eq 0) {
+        $softWords = @(Get-WinForgeSearchTable -Name "SoftWords")
+        $all = $script:WinForgeSearchAllText
+
+        foreach ($token in $prepared.Tokens) {
+            if ($token -in $softWords -or $all.Contains(" $token")) { continue }
+
+            $base = Get-WinForgeSearchBase -Token $token
+            $stem = Get-WinForgeSearchStem -Token $token
+
+            if (($base -ne $token -and $all.Contains(" $base")) -or ($stem -and $all.Contains(" $stem"))) { continue }
+            if (@(Get-WinForgeSearchSynonyms -Token $token).Count -gt 0) { continue }
+
+            foreach ($form in @(Get-WinForgeSearchNumberForms -Token $token)) {
+                if ($all.Contains(" $form ")) {
+                    $number[$token] = $form
+                    break
+                }
+            }
+        }
+
+        if ($number.Count -gt 0) {
+            $prepared = Get-WinForgeSearchQuery -Query (@($prepared.All | ForEach-Object { if ($number.ContainsKey($_)) { $number[$_] } else { $_ } }) -join ' ')
+            $hits = Find-WinForgeSearchHits -Query $prepared -Specs (New-WinForgeSearchSpecs -Tokens $prepared.Tokens)
+            $corrected = Get-WinForgeSearchCorrectedText -Query $Query -Fixed $number -Words @($prepared.All)
+        }
+    }
+
     if ($hits.Count -eq 0) {
         # Uma palavra que não aparece em lugar nenhum do índice pode ser erro de digitação: vale a mais parecida. Com mais
         # de duas palavras desconhecidas, não é erro de digitação (é outro assunto, ou um texto colado).
@@ -1666,6 +1744,8 @@ function Search-WinForgeNavigation {
         if ($fixed.Count -gt 0) {
             $prepared = Get-WinForgeSearchQuery -Query (@($prepared.All | ForEach-Object { if ($fixed.ContainsKey($_)) { $fixed[$_] } else { $_ } }) -join ' ')
             $hits = Find-WinForgeSearchHits -Query $prepared -Specs (New-WinForgeSearchSpecs -Tokens $prepared.Tokens)
+            # As palavras trocadas pelo outro número continuam trocadas na linha sob o título.
+            foreach ($key in @($number.Keys)) { if (-not $fixed.ContainsKey($key)) { $fixed[$key] = $number[$key] } }
             $corrected = Get-WinForgeSearchCorrectedText -Query $Query -Fixed $fixed -Words @($prepared.All)
         }
     }
@@ -1905,7 +1985,7 @@ function Get-WinForgePageShortcutKey {
 function Resolve-WinForgeKeyAction {
     <#
     O que uma tecla faz na janela. A janela só traduz o evento do WPF (nome da tecla, Ctrl/Alt/Shift e o estado da tela)
-    e executa a resposta; as regras ficam aqui para serem testadas. Action:
+    e executa a resposta; as regras ficam aqui, sem WPF. Action:
       FocusSearch        Ctrl+K, e Ctrl+F fora de uma lista com filtro
       FocusPromptFilter  Ctrl+F com uma lista de marcação com filtro na tela
       OpenPage           Ctrl+1 a Ctrl+9 e Ctrl+0 (PageIndex é a posição na lista de páginas)

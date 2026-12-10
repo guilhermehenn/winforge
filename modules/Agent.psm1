@@ -132,6 +132,7 @@ function Start-WinForgeAgent {
         }
     }
     catch {
+        Write-Verbose "Abrir o monitor: $($_.Exception.Message)"
         throw (Get-WinForgeText 'o Windows não deixou abrir o monitor agora')
     }
 

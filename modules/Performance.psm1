@@ -71,7 +71,7 @@ function Get-WinForgePerformancePageStatus {
     Windows, imediata. Cada linha tem Label, Text, Level (Normal | Warn | Muted) e Opens. Memória a partir de 85% e o PC
     ligado há uma semana ou mais ficam em amarelo, e a linha é um botão que abre o que resolve ou explica (Opens):
     - a memória alta abre Programas pesando agora, o mesmo destino da Verificação do PC: o que resolve é fechar o que
-      pesa (antes, a faixa só dizia "veja Programas pesando agora");
+      pesa;
     - o tempo ligado abre Tempo ligado e energia, que explica por que desligar não zera esse tempo (com a Inicialização
       Rápida, só reiniciar zera): quem desliga o PC toda noite e lê "9 dias" acharia que é erro.
     #>
@@ -290,7 +290,6 @@ function Get-WinForgeMemoryNowText {
     <#
     A memória de agora depois de liberar, para as faixas de Liberar memória e do Acelerar agora: "Memória em uso: 62%";
     com -WithBefore, "Memória em uso: 62% (antes, 75%)", só quando o Windows informou as duas. "" sem a leitura pedida.
-    Antes, cada faixa fazia a mesma conta à parte.
     #>
     param (
         [Parameter(Mandatory)]$Optimization,
@@ -632,8 +631,8 @@ function Invoke-WinForgeBoost {
 # ---------------------------------------------------------------------------
 
 # Os processos que não se fecham por aqui, pelo motivo que a lista dos que pesam mostra ao lado de cada um. Uma tabela só
-# para a lista dos nomes (Get-WinForgeProtectedProcessNames) e a dos motivos (Get-WinForgeProtectedProcessReason): antes,
-# os motivos repetiam parte dos nomes numa segunda lista, e um nome novo de instalação entrava como "do Windows".
+# para a lista dos nomes (Get-WinForgeProtectedProcessNames) e a dos motivos (Get-WinForgeProtectedProcessReason): duas
+# listas sairiam do passo uma da outra.
 $script:WinForgeProtectedProcessGroups = [ordered]@{
     # A janela aberta do próprio WinForge.
     WinForge = @("WinForge")

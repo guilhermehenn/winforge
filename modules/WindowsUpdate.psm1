@@ -21,8 +21,8 @@
 # ---------------------------------------------------------------------------
 
 function Get-WinForgeUpdateComFactoryCode {
-    # Cria a sessão do Windows Update e a coleção de atualizações. É um texto para que os testes troquem o Windows
-    # Update de verdade por um de mentira, sem mudar o restante do código.
+    # Cria a sessão do Windows Update e a coleção de atualizações, como texto para os scripts do outro runspace. Fica à
+    # parte para poder ser substituída sem mudar o restante do código.
     return @'
 @{
     Session       = (New-Object -ComObject "Microsoft.Update.Session" -ErrorAction Stop)
@@ -243,6 +243,7 @@ __SEARCH__
     }
 
     if ($null -eq $found) {
+        # Um Windows que recuse voltar à busca online busca como está; as escolhidas que faltarem vão para Missing.
         try { $searcher.Online = $true } catch { }
         $found = & $runSearch
     }
@@ -307,6 +308,7 @@ __SEARCH__
                 $State.Percent = [int]$progress.PercentComplete
                 $State.Index = [int]$progress.CurrentUpdateIndex + 1
 
+                # Sem o título, a barra segue com o número da atualização: o nome é só para a tela.
                 try { $State.Current = [string]$toDownload.Item([int]$progress.CurrentUpdateIndex).Title } catch { }
 
                 Start-Sleep -Milliseconds 500
@@ -357,6 +359,7 @@ __SEARCH__
     $installer = $session.CreateUpdateInstaller()
     $installer.Updates = $toInstall
 
+    # Um Windows que não conheça a opção instala do mesmo jeito: ela só evita pedir um disco de instalação.
     try { $installer.AllowSourcePrompts = $false } catch { }
 
     $job = $null
@@ -369,6 +372,7 @@ __SEARCH__
             $State.Percent = [int]$progress.PercentComplete
             $State.Index = [int]$progress.CurrentUpdateIndex + 1
 
+            # Sem o título, a barra segue com o número da atualização: o nome é só para a tela.
             try { $State.Current = [string]$toInstall.Item([int]$progress.CurrentUpdateIndex).Title } catch { }
 
             Start-Sleep -Milliseconds 500
@@ -864,7 +868,7 @@ function Get-WinForgeWindowsUpdatePause {
     da empresa). $null quando não estão, ou sem leitura; senão Until, o fim da pausa na hora local ($null quando o
     Windows não diz). A situação vem de PausedQualityStatus, que a Microsoft documenta em UpdatePolicy\Settings (1 =
     pausadas; 0 e 2, sem pausa ou retomadas sozinhas no fim do prazo); a data, de PauseUpdatesExpiryTime, que a página das
-    Configurações grava em UTC. Sem a situação, a data no futuro basta. Now: a hora de agora (para os testes).
+    Configurações grava em UTC. Sem a situação, a data no futuro basta. Now: a hora de agora.
     #>
     param ([datetime]$Now = (Get-Date))
 
@@ -2369,6 +2373,14 @@ function Repair-WinForgeWindowsUpdate {
             }
 
             Write-Progress -Activity $title -Completed
+
+            # O cache posto de lado entra no Histórico de mudanças também quando a correção para no meio (o Parar, um
+            # erro).
+            $movedNames = @($moved | ForEach-Object { [string]$_.Folder.Name })
+
+            if ($movedNames.Count -gt 0) {
+                [void](Add-WinForgeChange -Action (Get-WinForgeText 'Corrigir o Windows Update') -Text (Get-WinForgeText 'cache refeito ({0})' "$(Join-WinForgeList -Items $movedNames)"))
+            }
         }
 
         # Os downloads são só cache: a cópia sai depois que os serviços já estão ligados de novo.
@@ -2377,12 +2389,6 @@ function Repair-WinForgeWindowsUpdate {
             $text = $(if (Remove-WinForgeUpdateCacheBackup -Path $backup) { (Get-WinForgeText 'apagados; o Windows baixa de novo o que precisar') } else { (Get-WinForgeText 'postos de lado em {0}' "$(Split-Path -Leaf $backup)") })
             $entry.Row.Detail = $text
             $entry.Row.Status = "OK ($text)"
-        }
-
-        $movedNames = @($moved | ForEach-Object { [string]$_.Folder.Name })
-
-        if ($movedNames.Count -gt 0) {
-            [void](Add-WinForgeChange -Action (Get-WinForgeText 'Corrigir o Windows Update') -Text (Get-WinForgeText 'cache refeito ({0})' "$(Join-WinForgeList -Items $movedNames)"))
         }
 
         $labels = @{}

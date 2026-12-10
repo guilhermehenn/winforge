@@ -419,7 +419,12 @@ function Show-WinForgeVendorTools {
                 return
             }
 
-            $result = Get-WinForgeLastResult -Output (Invoke-WinForgeWingetPackages -Operation Install -Packages @([PSCustomObject]@{ Id = $tool.WingetId; Nome = $tool.Name }))
+            $package = [PSCustomObject]@{ Id = $tool.WingetId; Nome = $tool.Name }
+            $result = Get-WinForgeLastResult -Output (Invoke-WinForgeWingetPackages -Operation Install -Packages @($package))
+
+            # A ferramenta instalada entra no Histórico de mudanças, como em Programas > Buscar e instalar.
+            if ($null -ne $result) { Add-WinForgeInstalledProgramsChange -Packages @($package) -Result $result }
+
             $final = $(if ($null -ne $result) { $result } else { New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'a instalação não devolveu resultado') })
             $final.Etapa = $title
 

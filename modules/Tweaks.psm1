@@ -61,7 +61,8 @@ namespace WinForge
         [void][WinForge.SettingsNative]::SendMessageTimeout([IntPtr]0xffff, 0x001A, [UIntPtr]::Zero, $Section, 0x0002, 5000, [ref]$result)
     }
     catch {
-        # Alguns aplicativos só adotam o novo estado quando são reabertos.
+        # Alguns aplicativos só adotam o novo estado quando são reabertos; o valor já foi gravado (o motivo no log).
+        Write-Verbose "Aviso do Windows ($Section): $($_.Exception.Message)"
     }
 }
 
@@ -236,7 +237,8 @@ function Get-WinForgeActivePowerScheme {
         }
     }
     catch {
-        # Sem informação de plano ativo.
+        # Sem informação de plano ativo (o motivo no log).
+        Write-Verbose "Plano de energia ativo: $($_.Exception.Message)"
     }
 
     return $null
@@ -412,8 +414,8 @@ function Get-WinForgePowerRevertTargets {
     padrões do Windows). Só GUIDs de verdade chegam ao powercfg.
     Se os planos guardados não existem mais (apagados, como a cópia do Alto desempenho que o próprio WinForge apaga ao
     desfazer), os valores deles foram junto, e o plano ativo nunca foi mudado por este ajuste: ele só é tocado quando
-    está no alvo do ajuste (IsApplied, a chave aparece ligada), e então volta aos padrões do Windows. Antes, os valores
-    da cópia apagada iam para o Equilibrado (por exemplo, "nunca suspender na tomada" do Alto desempenho).
+    está no alvo do ajuste (IsApplied, a chave aparece ligada), e então volta aos padrões do Windows: os valores da
+    cópia apagada não vão para o Equilibrado (o "nunca suspender na tomada" do Alto desempenho, por exemplo).
     #>
     param (
         [AllowEmptyCollection()][object[]]$Entries = @(),
@@ -1386,9 +1388,10 @@ function Get-WinForgeTweakCatalog {
         -AfterChange { Send-WinForgeSettingChange -Section "ImmersiveColorSet" }
 
     # Os widgets da tela de bloqueio (Windows 11): o valor do usuário que a chave das Configurações grava, e não a política
-    # (que trava a chave e só vale em algumas edições). O painel e o botão dos Widgets ficam.
+    # (que trava a chave e só vale em algumas edições). O painel e o botão dos Widgets ficam. Eles chegaram ao Windows 11
+    # 22H2 e 23H2 (builds 22621 e 22631) nas atualizações de 2024; o 21H2 (build 22000) nunca os teve.
     $catalog += New-WinForgeRegistryTweak -Id "lock-screen-widgets" -Category (Get-WinForgeText 'Tela de bloqueio') -Name (Get-WinForgeText 'Remover os widgets da tela de bloqueio') `
-        -Description (Get-WinForgeText 'Tira o clima, as notícias e as cotações que aparecem com o PC bloqueado.') -Windows11Only `
+        -Description (Get-WinForgeText 'Tira o clima, as notícias e as cotações que aparecem com o PC bloqueado.') -Windows11Only -MinBuild 22621 `
         -Changes @(@{ Path = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Lock Screen"; Name = "LockScreenWidgetsEnabled"; Value = 0 })
 
     $catalog += New-WinForgeRegistryTweak -Id "lock-screen-notifications" -Category (Get-WinForgeText 'Tela de bloqueio') -Name (Get-WinForgeText 'Não mostrar notificações na tela de bloqueio') `
@@ -1432,8 +1435,10 @@ function Get-WinForgeTweakCatalog {
         -Description (Get-WinForgeText 'Impede o Windows de salvar instantâneos periódicos da tela nos PCs que têm o recurso.') -Windows11Only -MinBuild 26100 `
         -Changes @(@{ Path = "HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI"; Name = "DisableAIDataAnalysis"; Value = 1 })
 
+    # A opção "Mostrar recomendações de dicas, atalhos, novos aplicativos e mais" chegou ao Windows 11 22H2 (build 22621)
+    # numa atualização de 2023; no 21H2 (build 22000), o valor não faz nada.
     $catalog += New-WinForgeRegistryTweak -Id "start-recommendations" -Category (Get-WinForgeText 'Barra de tarefas e Iniciar') -Name (Get-WinForgeText 'Desativar recomendações do Iniciar') `
-        -Description (Get-WinForgeText 'O Iniciar deixa de sugerir dicas, atalhos e aplicativos novos.') -RestartExplorer -Windows11Only `
+        -Description (Get-WinForgeText 'O Iniciar deixa de sugerir dicas, atalhos e aplicativos novos.') -RestartExplorer -Windows11Only -MinBuild 22621 `
         -Changes @(@{ Path = $advanced; Name = "Start_IrisRecommendations"; Value = 0; Default = 1 })
 
     $catalog += New-WinForgeRegistryTweak -Id "tailored-experiences" -Category (Get-WinForgeText 'Privacidade e sugestões') -Name (Get-WinForgeText 'Desativar experiências personalizadas') `
@@ -1788,7 +1793,7 @@ function Get-WinForgeTweakCatalog {
                 $dc = $(if ($null -ne $dc) { [int64]$dc } else { 1 })
 
                 # Um lado (tomada ou bateria) que não está mais em 0, o alvo do ajuste, foi mudado depois: fica como está.
-                # Sem conseguir ler, volta ao original, como antes.
+                # Sem conseguir ler, volta ao original.
                 $now = Get-WinForgePowerSetting -Subgroup "SUB_PCIEXPRESS" -Setting "ASPM" -Scheme $target.Scheme
                 if ($null -ne $now -and $now.AC -ne 0) { $ac = $now.AC; $kept++ } else { $restored++ }
                 if ($null -ne $now -and $now.DC -ne 0) { $dc = $now.DC; $kept++ } else { $restored++ }
@@ -2298,10 +2303,17 @@ function Invoke-WinForgeTweakApply {
         $applyWith = $record.Original
     }
 
+    # O Parar no meio: o PipelineStoppedException passa pelos catch e só deixa rodar os finally. O ajuste em andamento
+    # pode já ter mudado o Windows (um aviso ao Windows ou o powercfg demorando, depois de gravar): o finally anota no
+    # Histórico de mudanças o que já lê aplicado, como a anotação de depois faria. O backup do original já está guardado.
+    $interrupted = $true
+
     try {
         [void](& $Tweak.Apply $applyWith)
+        $interrupted = $false
     }
     catch {
+        $interrupted = $false
         $failure = $_
 
         # Desfaz o que a tentativa mudou e não deixa um backup de algo que não foi aplicado. Se nem o desfazer funcionou,
@@ -2342,6 +2354,18 @@ function Invoke-WinForgeTweakApply {
         }
 
         throw $failure
+    }
+    finally {
+        if ($interrupted -and -not $alreadyApplied) {
+            try {
+                if ((Get-WinForgeTweakStatus -Tweak $Tweak) -eq "Aplicado") {
+                    [void](Add-WinForgeChange -Action (Get-WinForgeText 'Ajuste aplicado') -Text $Tweak.Name -Undo @{ Kind = "tweak"; Id = $Tweak.Id })
+                }
+            }
+            catch {
+                Write-Verbose "Ajuste interrompido $($Tweak.Id): $($_.Exception.Message)"
+            }
+        }
     }
 
     if (-not $alreadyApplied) {
@@ -2901,10 +2925,17 @@ function Request-WinForgeRestorePoint {
             # a proteção seria ligada noutro disco, sem o ponto sair.
             Enable-ComputerRestore -Drive "$(Get-WinForgeSystemDrive)\" -ErrorAction Stop
             Write-WinForgeStatus -Type Success -Message (Get-WinForgeText 'Proteção do Sistema ativada.')
+
+            # Uma mudança que fica (a proteção reserva uma parte do disco para os pontos): vai para o Histórico de
+            # mudanças. Sem desfazer por aqui: desligá-la apaga os pontos do disco, e isso a pessoa decide nas
+            # Propriedades do Sistema.
+            [void](Add-WinForgeChange -Action (Get-WinForgeText 'Proteção do Sistema') -Text (Get-WinForgeText 'ligada no disco {0}' "$(Get-WinForgeSystemDrive)"))
             $result = New-WinForgeRestorePoint -Description $Description -IgnoreFrequency:$IgnoreFrequency
         }
         catch {
-            Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível ativar a Proteção do Sistema: {0}' "$($_.Exception.Message)")
+            # O motivo legível e sem o ponto dele; a frase põe o seu.
+            $why = ([string](ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message))).Trim().TrimEnd('.')
+            Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível ativar a Proteção do Sistema: {0}.' "$why")
         }
     }
 
@@ -3033,6 +3064,9 @@ function Request-WinForgeExplorerRestart {
         [switch]$Many
     )
 
+    # Se o Explorador ficou fechado depois de uma falha: quem chama lê isto para a faixa.
+    $script:WinForgeExplorerLeftClosed = $false
+
     # O reinício fecha as janelas de pastas abertas: uma cópia de arquivos em andamento nelas seria interrompida.
     Write-WinForgeStatus -Type Info -Notice -Message (Get-WinForgeText 'Reiniciar o Explorador fecha as janelas de pastas abertas e interrompe cópias de arquivos em andamento.')
 
@@ -3050,6 +3084,20 @@ function Request-WinForgeExplorerRestart {
     catch {
         $reason = ([string]$_.Exception.Message).Trim().TrimEnd(".")
         Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Não foi possível reiniciar o Explorador ({0}). Para ver as mudanças, saia do Windows e entre de novo.' "$reason")
+
+        # O Explorador ficou fechado (a marca de New-WinForgeExplorerClosedError): a pessoa está sem a barra de
+        # tarefas e sem a área de trabalho. Com a conta de outro Administrador, o motivo já diz como trazê-lo de volta; na
+        # própria conta, uma linha diz.
+        $data = $_.Exception.Data
+
+        if ($null -ne $data -and $data.Contains("WinForgeExplorerClosed") -and [bool]$data["WinForgeExplorerClosed"]) {
+            $script:WinForgeExplorerLeftClosed = $true
+
+            if (-not [bool](Get-WinForgeTweakField -Entry (Get-WinForgeSessionInfo) -Name "UserMismatch" -Default $false)) {
+                Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Para trazer o Explorador de volta (a barra de tarefas e a área de trabalho), tecle Ctrl + Shift + Esc e, no Gerenciador de Tarefas, use Executar nova tarefa com explorer.')
+            }
+        }
+
         return "Failed"
     }
 }
@@ -3241,8 +3289,10 @@ function Invoke-WinForgeRecommendedTweaks {
         }
     }
     catch {
-        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Falha ao aplicar os ajustes: {0}' "$($_.Exception.Message)")
-        $final = New-WinForgeResult -Kind Failed -Detail $_.Exception.Message -Title $title
+        # O motivo legível e sem o ponto dele, na frase e no detalhe.
+        $why = ([string](ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message))).Trim().TrimEnd('.')
+        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Falha ao aplicar os ajustes: {0}.' "$why")
+        $final = New-WinForgeResult -Kind Failed -Detail $why -Title $title
     }
 
     Exit-WinForgeAction -Result $final
@@ -3255,8 +3305,8 @@ function Invoke-WinForgeRecommendedTweaks {
 
 function Test-WinForgeTweakInReview {
     # Se a revisão do Otimizar oferece o ajuste. Ficam de fora a aparência (Cosmetic), que é gosto de cada um e não
-    # manutenção, e o agendamento da placa de vídeo, que depende do hardware. As atualizações antecipadas entram, marcadas
-    # conforme o Windows está: quem as ligou de propósito as mantém (antes, o Otimizar as desligava sozinho, a cada vez).
+    # manutenção, e o agendamento da placa de vídeo, que depende do hardware. As atualizações antecipadas entram,
+    # marcadas conforme o Windows está: quem as ligou de propósito as mantém.
     param ([Parameter(Mandatory)]$Tweak)
 
     return (-not $Tweak.Cosmetic -and [string]$Tweak.Id -ne "gpu-scheduling")
@@ -3562,8 +3612,10 @@ function Invoke-WinForgeTweakProfile {
         }
     }
     catch {
-        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Falha ao aplicar o perfil: {0}' "$($_.Exception.Message)")
-        $final = New-WinForgeResult -Kind Failed -Detail $_.Exception.Message -Title $title
+        # O motivo legível e sem o ponto dele, na frase e no detalhe.
+        $why = ([string](ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message))).Trim().TrimEnd('.')
+        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Falha ao aplicar o perfil: {0}.' "$why")
+        $final = New-WinForgeResult -Kind Failed -Detail $why -Title $title
     }
 
     Exit-WinForgeAction -Result $final
@@ -3767,8 +3819,13 @@ function Export-WinForgeTweaks {
         }
     }
     catch {
-        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível exportar: {0}' "$($_.Exception.Message)")
-        $final = New-WinForgeResult -Kind Failed -Detail $_.Exception.Message -Title $title
+        # O motivo legível e sem o ponto dele, na frase e no detalhe. A faixa diz que o arquivo não foi salvo, o motivo
+        # (a pasta que não deixa gravar, o disco cheio) e deixa tentar de novo.
+        $why = ([string](ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message))).Trim().TrimEnd('.')
+        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível exportar: {0}.' "$why")
+        $final = Set-WinForgeResultView -Result (New-WinForgeResult -Kind Failed -Detail $why -Title $title) `
+            -Headline (Get-WinForgeText 'O arquivo não foi salvo') -Note (Format-WinForgeReasonNote -Text $why) `
+            -Next "tweaks.export" -NextLabel (Get-WinForgeText 'Tentar de novo')
     }
 
     Exit-WinForgeAction -Result $final
@@ -3934,14 +3991,18 @@ function Import-WinForgeTweaks {
         $final = Invoke-WinForgeTweakImportFile -Path $path -Title $title
     }
     catch {
-        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível importar: {0}' "$($_.Exception.Message)")
-        $final = New-WinForgeResult -Kind Failed -Detail $_.Exception.Message -Title $title
+        # O motivo legível e sem o ponto dele, na frase e no detalhe.
+        $reason = ([string](ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message))).Trim().TrimEnd('.')
+        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível importar: {0}.' "$reason")
+        $final = New-WinForgeResult -Kind Failed -Detail $reason -Title $title
 
         # O título da faixa diz o que aconteceu; o motivo (um JSON inválido, outro tipo de arquivo) vem embaixo, legível
-        # como no resumo (sem o embrulho do PowerShell, a recusa de acesso no idioma da tela).
+        # como no resumo (sem o embrulho do PowerShell, a recusa de acesso no idioma da tela). Tentar de novo abre a
+        # mesma tela, para escolher outro arquivo ou digitar o caminho certo.
         $why = (ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message)).Trim()
         if ($why -and $why -notmatch '[.!?]$') { $why = "$why." }
-        [void](Set-WinForgeResultView -Result $final -Headline (Get-WinForgeText 'O arquivo não foi importado') -Note $why)
+        [void](Set-WinForgeResultView -Result $final -Headline (Get-WinForgeText 'O arquivo não foi importado') -Note $why `
+                -Next "tweaks.import" -NextLabel (Get-WinForgeText 'Tentar de novo'))
     }
 
     Exit-WinForgeAction -Result $final
@@ -3987,8 +4048,8 @@ function Invoke-WinForgeTweakToggle {
     }
 
     if ($Tweak.UserScope -and $session.UserMismatch) {
-        # Elevado com outra conta, o HKCU é o dessa conta: a chave mudaria o perfil errado (e o estado lido também é o dela).
-        # Como nos perfis, na importação e nos recomendados, o ajuste fica de fora; antes, a chave aplicava e dizia "Tudo certo".
+        # Elevado com outra conta, o HKCU é o dessa conta: a chave mudaria o perfil errado (e o estado lido também é o
+        # dela). Como nos perfis, na importação e nos recomendados, o ajuste fica de fora.
         Write-Host ""
         Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'O WinForge está elevado com outra conta ({0}): este ajuste vale para o perfil do usuário e mudaria o perfil dessa conta, não o seu. Para usá-lo, abra o WinForge sem trocar de conta no pedido de Administrador.' "$($session.User)")
         Exit-WinForgeAction -Result (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'vale para o perfil do usuário, e o WinForge está elevado com outra conta') -Title $feature)
@@ -4131,9 +4192,12 @@ function Invoke-WinForgeTweakToggle {
             $restart = Request-WinForgeExplorerRestart -Question (Get-WinForgeText 'Reiniciar o Explorador de Arquivos agora para ver a mudança?')
 
             if ($restart -eq "Failed") {
-                # A mudança foi feita; só o Explorador não reiniciou: o título diz como o recurso ficou, e a frase, quando aparece.
+                # A mudança foi feita; só o Explorador não reiniciou: o título diz como o recurso ficou, e a frase,
+                # quando aparece. Com o Explorador fechado, a frase diz como trazê-lo de volta: é o que falta na tela da
+                # pessoa.
+                $why = $(if ($script:WinForgeExplorerLeftClosed) { (Get-WinForgeText 'O Windows não abriu o Explorador de novo. Para trazê-lo de volta, tecle Ctrl + Shift + Esc e, no Gerenciador de Tarefas, use Executar nova tarefa com explorer.') } else { (Get-WinForgeText 'O Explorador não reiniciou; a mudança aparece quando você sair e entrar de novo no Windows.') })
                 $final = Set-WinForgeResultView -Result (New-WinForgeResult -Kind Warning -Detail (Get-WinForgeText 'o Explorador não reiniciou') -Title $feature) `
-                    -Headline "$($feature): $done" -Note (Get-WinForgeText 'O Explorador não reiniciou; a mudança aparece quando você sair e entrar de novo no Windows.')
+                    -Headline "$($feature): $done" -Note $why
             }
             elseif ($restart -eq "Declined") {
                 $note = (Get-WinForgeText '{0} A mudança aparece quando você sair e entrar de novo no Windows.' "$note").Trim()
@@ -4167,8 +4231,10 @@ function Invoke-WinForgeTweakToggle {
             }
         }
         else {
-            Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Falha ao alterar o ajuste: {0}' "$($_.Exception.Message)")
-            $final = New-WinForgeResult -Kind Failed -Detail $_.Exception.Message -Title $feature
+            # O motivo legível e sem o ponto dele, na frase e no detalhe.
+            $reason = ([string](ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message))).Trim().TrimEnd('.')
+            Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Falha ao alterar o ajuste: {0}.' "$reason")
+            $final = New-WinForgeResult -Kind Failed -Detail $reason -Title $feature
 
             # O título diz que o recurso ficou como estava; a frase, o motivo, legível como no resumo.
             $why = (ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message)).Trim()
@@ -4214,8 +4280,11 @@ function Invoke-WinForgeRevertAllTweaks {
     $read = Read-WinForgeTweakBackup -Status
 
     if ($read.Status -eq "Unreadable") {
+        # A faixa diz o que houve e deixa tentar de novo: o arquivo preso por outro programa costuma soltar logo.
         Write-WinForgeStatus -Type Error -Message (Get-WinForgeTweakBackupUnreadableText)
-        Exit-WinForgeAction -Result (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'não foi possível ler o backup dos ajustes') -Title $title)
+        $unread = New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'não foi possível ler o backup dos ajustes') -Title $title
+        Exit-WinForgeAction -Result (Set-WinForgeResultView -Result $unread -Headline (ConvertTo-WinForgeHeadline -Text (Get-WinForgeText 'não foi possível ler o backup dos ajustes')) `
+                -Note (Get-WinForgeText 'O arquivo pode estar aberto em outro programa. Nada foi alterado.') -Next "tweaks.revert-all" -NextLabel (Get-WinForgeText 'Tentar de novo'))
         return
     }
 
@@ -4701,12 +4770,15 @@ function Set-WinForgeKeyboardLanguageHotkey {
             $before = Read-WinForgeChoiceValues -Kind "keyboard-hotkeys"
             $after = [ordered]@{ Language = [string]$chosen.Language; Hotkey = [string]$chosen.Language; Layout = [string]$chosen.Layout }
             Write-WinForgeChoiceValues -Kind "keyboard-hotkeys" -Values $after
+
+            # Anotado logo depois de gravar, antes do aviso ao Windows: um Parar enquanto o Windows é avisado não deixa
+            # a troca fora do Histórico de mudanças.
+            [void](Add-WinForgeChange -Action $title -Text ([string]$chosen.Label) -Undo @{ Kind = "keyboard-hotkeys"; Before = $before; After = $after })
             Sync-WinForgeLanguageHotkey
 
             Write-WinForgeStatus -Type Success -Message (Get-WinForgeText 'Teclas que trocam o idioma do teclado: {0}.' "$($chosen.Label)")
             Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Se não mudar em algum programa já aberto, ele passa a valer quando você sair e entrar de novo no Windows.')
             $final = New-WinForgeResult -Kind Ok -Detail (Get-WinForgeText 'teclas que trocam o idioma: {0}' "$($chosen.Label)") -Title $title
-            [void](Add-WinForgeChange -Action $title -Text ([string]$chosen.Label) -Undo @{ Kind = "keyboard-hotkeys"; Before = $before; After = $after })
 
             # Na janela, o título diz a escolha ("Nenhuma", sozinho, não diria nada); a frase, o que ela faz.
             $what = ConvertTo-WinForgeHeadline -Text ([string]$chosen.Description)
@@ -4715,8 +4787,10 @@ function Set-WinForgeKeyboardLanguageHotkey {
         }
     }
     catch {
-        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível trocar as teclas: {0}' "$($_.Exception.Message)")
-        $final = New-WinForgeResult -Kind Failed -Detail $_.Exception.Message -Title $title
+        # O motivo legível e sem o ponto dele, na frase e no detalhe.
+        $why = ([string](ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message))).Trim().TrimEnd('.')
+        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível trocar as teclas: {0}.' "$why")
+        $final = New-WinForgeResult -Kind Failed -Detail $why -Title $title
     }
 
     Exit-WinForgeAction -Result $final

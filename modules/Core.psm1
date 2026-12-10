@@ -4,7 +4,7 @@
 # Núcleo: ambiente, sessão, registro, log, formatação e execução de programas nativos.
 # Nada aqui desenha cabeçalhos ou faz perguntas; isso fica em Console.psm1.
 
-$script:WinForgeBuild = "4.5"
+$script:WinForgeBuild = "5.0"
 
 # A trava dos arquivos de estado (Invoke-WinForgeStateLock): uma por sessão do Windows.
 $script:WinForgeStateLockName = "Local\WinForge.State"
@@ -88,7 +88,7 @@ function Get-WinForgeLocalAppDataPath {
 
 function Get-WinForgeSystemDirectory {
     # A pasta System32 que o próprio Windows informa (GetSystemDirectory, pelo .NET): "C:\WINDOWS\system32". "" fora do
-    # Windows. Separada para os testes simularem o Windows.
+    # Windows.
     return [string][Environment]::SystemDirectory
 }
 
@@ -99,7 +99,7 @@ function Get-WinForgeWindowsFolder {
     variáveis SystemRoot e windir não servem para o que o WinForge abre ou apaga como Administrador: uma variável da conta
     (HKCU\Environment, que qualquer programa da conta grava sem pedir Administrador) troca as duas, também no WinForge
     elevado, e levaria o programa aberto (o Diagnóstico de Memória) ou os arquivos apagados (a fila de impressão) para outra
-    pasta. Só sem a resposta do Windows (fora dele, nos testes), as variáveis; sem nenhuma, "C:\Windows".
+    pasta. Só sem a resposta do Windows (fora dele), as variáveis; sem nenhuma, "C:\Windows".
     #>
     $system = ([string](Get-WinForgeSystemDirectory)).Trim().TrimEnd("\")
 
@@ -121,7 +121,7 @@ function Get-WinForgeProgramDataFolder {
     (Get-WinForgeSystemDirectory), e não pela variável ProgramData: como SystemRoot e windir (Get-WinForgeWindowsFolder),
     ela pode vir do perfil da conta (HKCU\Environment), que qualquer programa da conta grava sem pedir Administrador,
     também no WinForge elevado, e levaria o que ele lê como Administrador para uma pasta que esse programa controla. Só
-    sem a resposta do Windows (fora dele, nos testes), a variável; sem ela, "C:\ProgramData".
+    sem a resposta do Windows (fora dele), a variável; sem ela, "C:\ProgramData".
     #>
     $system = ([string](Get-WinForgeSystemDirectory)).Trim()
 
@@ -137,8 +137,8 @@ function Get-WinForgeSystemDrive {
     <#
     A unidade do Windows ("C:"), pela System32 que o próprio Windows informa (Get-WinForgeSystemDirectory), e não pela
     variável SystemDrive: como as outras variáveis de pastas do Windows (Get-WinForgeWindowsFolder), ela pode vir do perfil
-    da conta (HKCU\Environment), também no WinForge elevado. Só sem a resposta do Windows (fora dele, nos testes), a
-    variável; sem ela, "C:".
+    da conta (HKCU\Environment), também no WinForge elevado. Só sem a resposta do Windows (fora dele), a variável; sem
+    ela, "C:".
     #>
     $system = ([string](Get-WinForgeSystemDirectory)).Trim()
 
@@ -151,11 +151,44 @@ function Get-WinForgeSystemDrive {
 }
 
 
+function Get-WinForgeComputerName {
+    <#
+    O nome do PC que o Windows registra (Environment.MachineName, lido do registro do computador), e não a variável
+    COMPUTERNAME: como as variáveis de pastas do Windows (Get-WinForgeSystemDrive), ela pode vir do perfil da conta
+    (HKCU\Environment), também no WinForge elevado, e "o nome deste PC" em Sobre este PC e no relatório seria o que um
+    programa da conta escolheu. Só sem a resposta do Windows (fora dele), a variável.
+    #>
+    if (-not [string]::IsNullOrWhiteSpace([string](Get-WinForgeSystemDirectory))) {
+        try { return [string][Environment]::MachineName } catch { Write-Verbose "Nome do PC: $($_.Exception.Message)" }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($env:COMPUTERNAME)) { return [string]$env:COMPUTERNAME }
+
+    return [string][Environment]::MachineName
+}
+
+
+function Get-WinForgeUserName {
+    <#
+    A conta com que o WinForge roda, como o Windows a conhece (Environment.UserName, a do processo), e não a variável
+    USERNAME, que uma variável da conta troca como a COMPUTERNAME (Get-WinForgeComputerName). Elevado com outra conta, ou
+    com a Proteção de Administrador, é essa conta. Só sem a resposta do Windows (fora dele), a variável.
+    #>
+    if (-not [string]::IsNullOrWhiteSpace([string](Get-WinForgeSystemDirectory))) {
+        try { return [string][Environment]::UserName } catch { Write-Verbose "Nome da conta: $($_.Exception.Message)" }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($env:USERNAME)) { return [string]$env:USERNAME }
+
+    return [string][Environment]::UserName
+}
+
+
 function Read-WinForgeMachineValue {
     <#
     Um valor de HKEY_LOCAL_MACHINE na vista de 64 bits do registro (a mesma no PowerShell de 32 bits), como está gravado:
     sem expandir as variáveis, que seriam as da conta. HKLM só aceita gravação de um Administrador, ao contrário das
-    variáveis da conta (HKCU\Environment). $null sem o valor ou sem leitura (fora do Windows, nos testes).
+    variáveis da conta (HKCU\Environment). $null sem o valor ou sem leitura (fora do Windows).
     #>
     param (
         [Parameter(Mandatory)][string]$Path,
@@ -212,6 +245,70 @@ function Get-WinForgeProgramFilesFolders {
     }
 
     return [PSCustomObject]$folders
+}
+
+
+function Get-WinForgeRedirectedFolderVariables {
+    <#
+    As variáveis de pastas do Windows (SystemRoot, windir, SystemDrive, ProgramData, ProgramFiles, ProgramW6432 e
+    ProgramFiles(x86)) que, neste processo, apontam para outro lugar que não a pasta que o próprio
+    Windows informa (Get-WinForgeWindowsFolder, Get-WinForgeSystemDrive, Get-WinForgeProgramDataFolder,
+    Get-WinForgeProgramFilesFolders). Um programa da conta troca essas variáveis no perfil (HKCU\Environment), também no
+    WinForge elevado, e um caminho escrito com %SystemRoot% ou %ProgramFiles% (no registro, num atalho) passa a levar a
+    outra pasta: o que funciona pareceria quebrado. Devolve os nomes, na ordem acima; uma variável que não existe não
+    conta. Fora do Windows (sem a System32 que ele informa), nenhuma.
+    #>
+    if ([string]::IsNullOrWhiteSpace([string](Get-WinForgeSystemDirectory))) { return @() }
+
+    $windows = Get-WinForgeWindowsFolder
+    $programFiles = Get-WinForgeProgramFilesFolders
+    $native = [string]$programFiles.Native
+    $x86 = [string]$programFiles.X86
+    $drive = Get-WinForgeSystemDrive
+
+    # A ProgramData mudada de lugar pelo Administrador (ProfileList, em HKLM, que a conta não grava) leva a variável junto:
+    # não é desvio. A Microsoft não dá suporte a essa mudança, mas ela existe, e a procura não para por causa dela.
+    $programData = @(Get-WinForgeProgramDataFolder)
+    $listed = ([string](Read-WinForgeMachineValue -Path "SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList" -Name "ProgramData") -replace '(?i)%SystemDrive%', $drive).Trim()
+    if ($listed -match '^[A-Za-z]:\\[^%]+$') { $programData += $listed }
+
+    # Cada variável e as pastas que ela pode ser. ProgramFiles é a de 32 bits num PowerShell de 32 bits (o Windows a
+    # traduz). As CommonProgram* ficam de fora: o Windows as anota à parte (CommonFilesDir), e uma pasta Common Files
+    # fora do lugar de sempre não é um problema que justifique parar a procura.
+    $expected = [ordered]@{
+        "SystemRoot"        = @($windows)
+        "windir"            = @($windows)
+        "SystemDrive"       = @($drive)
+        "ProgramData"       = $programData
+        "ProgramFiles"      = @($native, $x86)
+        "ProgramW6432"      = @($native)
+        "ProgramFiles(x86)" = @($x86)
+    }
+
+    return @(
+        foreach ($name in @($expected.Keys)) {
+            $value = ([string][Environment]::GetEnvironmentVariable($name)).Trim().TrimEnd("\")
+            if ([string]::IsNullOrEmpty($value)) { continue }
+
+            $known = @($expected[$name] | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | ForEach-Object { ([string]$_).TrimEnd("\") })
+            if (@($known | Where-Object { [string]::Equals($_, $value, [StringComparison]::OrdinalIgnoreCase) }).Count -eq 0) { $name }
+        }
+    )
+}
+
+
+function Assert-WinForgeFolderVariablesTrusted {
+    <#
+    Para antes de uma procura que confere se arquivos existem por caminhos escritos com as variáveis de pastas do Windows
+    (as referências quebradas do registro, os atalhos quebrados): com uma delas levada para outro lugar
+    (Get-WinForgeRedirectedFolderVariables), o que funciona pareceria quebrado, e sairia. Lança erro com o motivo, como o
+    PowerShell de 32 bits (Get-WinForgeRegistryViewMismatchText); quem chama mostra.
+    #>
+    $redirected = @(Get-WinForgeRedirectedFolderVariables)
+
+    if ($redirected.Count -gt 0) {
+        throw (Get-WinForgeText 'as variáveis de ambiente desta conta levam pastas do Windows para outro lugar ({0}), e a procura veria como quebrado o que funciona; confira as variáveis de usuário em Propriedades do Sistema > Variáveis de Ambiente' "$(Join-WinForgeList -Items $redirected)")
+    }
 }
 
 
@@ -3304,6 +3401,23 @@ function Set-WinForgeKeepAwake {
 }
 
 
+function New-WinForgeExplorerClosedError {
+    <#
+    O erro de quando o Explorador ficou fechado: o WinForge o fechou e ele não voltou. A frase é a de sempre; a marca
+    WinForgeExplorerClosed diz a quem chama que a pessoa está sem a barra de tarefas e sem a área de trabalho, para a tela
+    dizer como trazê-lo de volta. Quem decide lê a marca, e não a frase.
+    #>
+    param (
+        [Parameter(Mandatory)][string]$Message,
+        [Exception]$Inner = $null
+    )
+
+    $failure = $(if ($null -ne $Inner) { [System.Management.Automation.RuntimeException]::new($Message, $Inner) } else { [System.Management.Automation.RuntimeException]::new($Message) })
+    $failure.Data["WinForgeExplorerClosed"] = $true
+    return $failure
+}
+
+
 function Restart-WinForgeExplorerShell {
     # Configurações do Explorador e da barra de tarefas são recarregadas pelo shell.
     # O Windows relança o shell sozinho (no contexto do usuário). Só abrimos o explorer.exe
@@ -3361,13 +3475,19 @@ function Restart-WinForgeExplorerShell {
     $session = Get-WinForgeSessionInfo
 
     if ([bool](Get-WinForgeJsonValue -Object $session -Name "UserMismatch" -Default $false)) {
-        throw (Get-WinForgeText 'o Windows não o abriu de novo sozinho, e aberto pelo WinForge ele seria da conta {0}; para trazê-lo de volta, tecle Ctrl + Shift + Esc e, no Gerenciador de Tarefas, use Executar nova tarefa com explorer' "$(Get-WinForgeJsonValue -Object $session -Name 'User' -Default '')")
+        throw (New-WinForgeExplorerClosedError -Message (Get-WinForgeText 'o Windows não o abriu de novo sozinho, e aberto pelo WinForge ele seria da conta {0}; para trazê-lo de volta, tecle Ctrl + Shift + Esc e, no Gerenciador de Tarefas, use Executar nova tarefa com explorer' "$(Get-WinForgeJsonValue -Object $session -Name 'User' -Default '')"))
     }
 
     # O explorer.exe vem da pasta do Windows que o próprio Windows informa (Get-WinForgeWindowsFolder), e não da variável
     # windir: uma variável da conta (HKCU\Environment) a troca também no WinForge elevado, e o programa de outra pasta
     # abriria com Administrador.
-    [void](Start-Process -FilePath (Join-Path (Get-WinForgeWindowsFolder) "explorer.exe") -ErrorAction Stop)
+    # Daqui em diante, o Explorador está fechado até aparecer de novo: uma falha deixa a marca.
+    try {
+        [void](Start-Process -FilePath (Join-Path (Get-WinForgeWindowsFolder) "explorer.exe") -ErrorAction Stop)
+    }
+    catch {
+        throw (New-WinForgeExplorerClosedError -Message ([string]$_.Exception.Message) -Inner $_.Exception)
+    }
 
     $startupDeadline = [DateTime]::UtcNow.AddSeconds(8)
 
@@ -3379,7 +3499,7 @@ function Restart-WinForgeExplorerShell {
         Start-Sleep -Milliseconds 200
     } while ([DateTime]::UtcNow -lt $startupDeadline)
 
-    throw (Get-WinForgeText 'O Explorer do Windows não reiniciou no tempo esperado.')
+    throw (New-WinForgeExplorerClosedError -Message (Get-WinForgeText 'O Explorer do Windows não reiniciou no tempo esperado.'))
 }
 
 
@@ -3516,41 +3636,49 @@ function Set-WinForgeLastMaintenance {
         $Before = $null,
         $After = $null,
 
-        # Como rodou (optimize; as manutenções da 3.50 e anteriores, quick, full ou deep); vai para o histórico.
+        # Como rodou (o nível do Otimizar: optimize-quick, optimize-recommended ou optimize, a Completa; as manutenções da
+        # 3.50 e anteriores, quick, full ou deep); vai para o histórico.
         [string]$ProfileId = "",
 
         # A execução: gravada de novo com o mesmo RunId, a entrada do histórico é substituída, e não repetida.
-        [string]$RunId = ""
+        [string]$RunId = "",
+
+        # Só no histórico: a execução não passa a ser a última manutenção (a Otimização rápida, que não conta como a
+        # manutenção do mês no Início, no monitor e no relatório).
+        [switch]$HistoryOnly
     )
 
-    $script:WinForgeLastMaintenance = [PSCustomObject]@{
-        StartedAt = $StartedAt
-        Results   = @($Results)
-        Before    = $Before
-        After     = $After
-    }
-
-    try {
-        $document = [ordered]@{
-            StartedAt = $StartedAt.ToString("o", [System.Globalization.CultureInfo]::InvariantCulture)
-            Before    = (ConvertTo-WinForgeSnapshotDocument -Snapshot $Before)
-            After     = (ConvertTo-WinForgeSnapshotDocument -Snapshot $After)
-            Results   = @(
-                foreach ($result in @($Results)) {
-                    [ordered]@{
-                        Etapa   = [string]$result.Etapa
-                        Status  = [string]$result.Status
-                        Kind    = [string]$result.Kind
-                        Duracao = [string]$result.Duracao
-                    }
-                }
-            )
+    if (-not $HistoryOnly) {
+        $script:WinForgeLastMaintenance = [PSCustomObject]@{
+            StartedAt = $StartedAt
+            Results   = @($Results)
+            Before    = $Before
+            After     = $After
         }
 
-        Write-WinForgeStateJson -Path (Get-WinForgeLastMaintenancePath) -InputObject $document -Depth 4
-    }
-    catch {
-        # O histórico em disco é um complemento; a memória já tem o resultado.
+        try {
+            $document = [ordered]@{
+                StartedAt = $StartedAt.ToString("o", [System.Globalization.CultureInfo]::InvariantCulture)
+                Before    = (ConvertTo-WinForgeSnapshotDocument -Snapshot $Before)
+                After     = (ConvertTo-WinForgeSnapshotDocument -Snapshot $After)
+                Results   = @(
+                    foreach ($result in @($Results)) {
+                        [ordered]@{
+                            Etapa   = [string]$result.Etapa
+                            Status  = [string]$result.Status
+                            Kind    = [string]$result.Kind
+                            Duracao = [string]$result.Duracao
+                        }
+                    }
+                )
+            }
+
+            Write-WinForgeStateJson -Path (Get-WinForgeLastMaintenancePath) -InputObject $document -Depth 4
+        }
+        catch {
+            # O histórico em disco é um complemento; a memória já tem o resultado.
+            Write-Verbose "Última manutenção: $($_.Exception.Message)"
+        }
     }
 
     try {
@@ -3560,6 +3688,7 @@ function Set-WinForgeLastMaintenance {
     }
     catch {
         # Idem: o histórico é só um complemento.
+        Write-Verbose "Histórico de manutenções: $($_.Exception.Message)"
     }
 }
 
@@ -4079,8 +4208,8 @@ function Set-WinForgeChangesUndone {
 
 
 # Os tipos de desfazer que o Undo-WinForgeChange (Journal) sabe fazer, um para cada caso do switch dele. Uma anotação de
-# outro tipo (a cor de destaque das versões de teste da 4.0, ou uma de versão mais nova) fica no histórico sem o desfazer:
-# o botão só apareceria para falhar.
+# outro tipo (gravada por uma versão mais nova ou de desenvolvimento) fica no histórico sem o desfazer: o botão só
+# apareceria para falhar.
 $script:WinForgeUndoKinds = @("registry", "startup", "tweak", "dns", "feature", "keyboard-hotkeys", "winget-pin")
 
 function Test-WinForgeChangeUndoable {

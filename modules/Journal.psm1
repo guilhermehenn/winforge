@@ -270,9 +270,11 @@ function Undo-WinForgeChange {
                 return (New-WinForgeResult -Kind Ok -Detail (Get-WinForgeText 'o DNS já estava como antes'))
             }
 
-            $adapters = @(Get-WinForgeDnsAdapters)
+            # Com -Status: sem a lista dos adaptadores (o prazo, ou um erro do WMI), todos pareceriam desligados.
+            $adaptersRead = Get-WinForgeDnsAdapters -Status
+            $adapters = @($adaptersRead.Adapters)
 
-            if ($adapters.Count -eq 0 -and (Test-WinForgeNetQueryStuck)) {
+            if (-not $adaptersRead.Read) {
                 return (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'o Windows não respondeu à consulta dos adaptadores de rede; tente de novo em alguns minutos'))
             }
 

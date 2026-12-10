@@ -387,7 +387,7 @@ $script:HomeSnapshotSeconds = 30
 $script:HomeCacheVersion = 0
 # As etapas do Início rodam num runspace à parte (New-WinForgeGuiReader), para a janela não parar enquanto o PC é lido.
 # HomeReaderOwner é a etapa em andamento (a leitura que a pediu e o nome); HomeReaderWaiting, a leitura cuja próxima
-# etapa espera o leitor ficar livre. Se o leitor não abrir, as etapas rodam aqui mesmo, como antes.
+# etapa espera o leitor ficar livre. Se o leitor não abrir, as etapas rodam aqui mesmo, na thread da janela.
 $script:HomeReader = $null
 $script:HomeReaderOwner = $null
 $script:HomeReaderWaiting = $null
@@ -548,7 +548,7 @@ function Show-GuiMessage {
     Administrador): um Enter a mais nunca interrompe nem apaga nada. Danger: o Sim interrompe ou perde algo (o botão de
     perigo). YesIcon: o ícone do botão do Sim (o escudo do Administrador). O Esc e o X da barra de título respondem Não
     (ou OK, numa mensagem).
-    Se a janela da mensagem não abrir, vale a caixa de mensagem do Windows (Show-GuiSystemMessage), como antes. -System
+    Se a janela da mensagem não abrir, vale a caixa de mensagem do Windows (Show-GuiSystemMessage). -System
     vai direto a ela: é a da falha da própria janela, que não pode depender da janela para aparecer.
     Devolve "OK", "Yes" ou "No".
     #>
@@ -2933,7 +2933,7 @@ function Complete-GuiRun {
     $stopButton.Visibility = "Collapsed"
     $backButton.Visibility = "Visible"
     # Um ajuste é liga/desliga: "Executar de novo" o desfaria sem perguntar. Para ele, a volta é pela lista de ajustes. O
-    # Otimizar leva mais de uma hora e pergunta tudo de novo: o botão do lado do resultado seria só ruído.
+    # Otimizar começa pela escolha do nível e pergunta tudo de novo: o botão do lado do resultado seria só ruído.
     $isTweak = ($script:LastAction -is [hashtable] -and -not [string]::IsNullOrEmpty([string]$script:LastAction["FocusTweak"]))
     $isLong = ($script:LastAction -is [hashtable] -and [string]$script:LastAction["Command"] -eq "Invoke-WinForgeRecommendedMaintenance")
     Set-GuiTaskbarProgress -State None
@@ -3421,13 +3421,15 @@ function Open-GuiShortcut {
         $opened = [bool](Open-WinForgeShortcut -Name $Name -Quiet)
     }
     catch {
+        # O motivo fica no log detalhado; a mensagem abaixo diz o que fazer.
+        Write-Verbose "Atalho ${Name}: $($_.Exception.Message)"
         $opened = $false
     }
 
     # Recusar o aviso de Administrador do Windows (a Restauração do Sistema pede) foi a resposta da pessoa: sem mensagem.
     if (-not $opened) {
         $cancelled = $false
-        try { $cancelled = ([string](Get-WinForgeShortcutLastError) -eq "Cancelled") } catch { $cancelled = $false }
+        try { $cancelled = ([string](Get-WinForgeShortcutLastError) -eq "Cancelled") } catch { Write-Verbose "Atalho cancelado: $($_.Exception.Message)"; $cancelled = $false }
         if ($cancelled) { return }
     }
 
@@ -3825,8 +3827,9 @@ function Invoke-GuiSetupStep {
 function New-GuiSetupCard {
     <#
     A configuração inicial, no fim do Início, enquanto faltar algum passo (Get-WinForgeSetupChecklist): o atalho, o monitor
-    na bandeja e a manutenção mensal. Uma faixa de uma linha com o próximo passo (o ícone e o nome), quantos estão feitos,
-    "Agora não" (fecha a faixa de vez; os três continuam em Sobre o WinForge e em Manutenção) e o botão que faz o passo.
+    na bandeja e a manutenção agendada. Uma faixa de uma linha com o próximo passo (o ícone e o nome), quantos estão
+    feitos, "Agora não" (fecha a faixa de vez; os três continuam em Sobre o WinForge e em Manutenção) e o botão que faz o
+    passo.
     Checklist: a lista já lida (Update-GuiSetupCard). $null quando a faixa não aparece.
     #>
     param ($Checklist)
@@ -3902,8 +3905,8 @@ function New-GuiSetupCard {
 
 function Update-GuiSetupCard {
     <#
-    Põe (ou tira) a configuração inicial no lugar dela, no fim do Início ($script:HomeSetup). ScheduleDone: se a
-    manutenção mensal desta pasta está agendada, que vem da leitura do Início (Read-WinForgeHomeSchedule): ela consulta o
+    Põe (ou tira) a configuração inicial no lugar dela, no fim do Início ($script:HomeSetup). ScheduleDone: se a tarefa
+    da manutenção agendada roda esta pasta, o que vem da leitura do Início (Read-WinForgeHomeSchedule): ela consulta o
     Agendador de Tarefas fora da thread da janela, com prazo, e um Agendador travado não congela a janela. Os outros dois
     passos são leituras rápidas (arquivos e registro). Refaz a faixa só quando ela muda: um botão com o foco não some à toa.
     #>
@@ -4580,8 +4583,8 @@ function Show-GuiHomePage {
     $summary = New-GuiValueSummary
     if ($null -ne $summary) { [void](Add-GuiHomePart -Element $summary -Name (Get-WinForgeText 'Histórico neste PC')) }
 
-    # Enquanto faltar o atalho, o monitor ou a manutenção mensal: a configuração inicial, no fim da página. Ela entra
-    # quando se sabe se a manutenção mensal está agendada (a leitura do Início, ou a última leitura, Update-GuiSetupCard).
+    # Enquanto faltar o atalho, o monitor ou a manutenção agendada: a configuração inicial, no fim da página. Ela entra
+    # quando se sabe se a tarefa existe (a leitura do Início, ou a última leitura, Update-GuiSetupCard).
     $script:HomeSetup = New-Object System.Windows.Controls.StackPanel
     $script:HomeSetupKey = $null
     [void]$contentPanel.Children.Add($script:HomeSetup)
@@ -5026,7 +5029,7 @@ function Receive-GuiHomeStep {
 
 function Start-GuiHomeBackgroundStep {
     # Entrega a próxima etapa ao leitor em segundo plano. $false quando não há leitor (ele não abriu neste PC): a etapa
-    # roda na thread da janela, como antes.
+    # roda na thread da janela.
     param ($Read)
 
     if ($script:HomeReaderBroken) { return $false }
@@ -5270,11 +5273,13 @@ function New-GuiScoreBlock {
 
 function New-GuiHealthButtons {
     # Os dois caminhos para cuidar do PC, sempre à mão: Verificar o PC (que confere e corrige num clique o que é seguro) e
-    # o Otimizar (a manutenção completa e guiada), nessa ordem, do mais leve ao mais completo. Eles não dependem da
+    # o Otimizar (a manutenção guiada, em três níveis), nessa ordem, do mais leve ao mais completo. Eles não dependem da
     # leitura: aparecem também enquanto a nota é calculada e quando ela não pôde ser calculada. PrimaryId é o que fica em
     # destaque (Update-GuiHealthCard decide): o Otimizar sem pontos de atenção; com pontos, o que resolve o mais pesado,
     # que pode ser um destes ("" quando é o botão do próprio ponto). Verificar vírus fica na página Segurança, aonde o
-    # cartão Proteção leva. Os dois são maiores que os botões comuns: são o caminho principal da tela.
+    # cartão Proteção leva. Os dois são maiores que os botões comuns: são o caminho principal da tela. Com a janela sem
+    # Administrador, cada um traz o escudo no lugar do ícone e diz, na dica e ao Narrador, que pede Administrador, como o
+    # botão do destaque das páginas (New-GuiHeroCard) e o da configuração inicial: o clique pede para reabrir a janela.
     param ([AllowEmptyString()][string]$PrimaryId = "maintenance.recommended")
 
     $buttons = New-Object System.Windows.Controls.WrapPanel
@@ -5284,7 +5289,11 @@ function New-GuiHealthButtons {
 
         if ($null -eq $navItem) { continue }
 
-        $go = New-GuiButton -Text $navItem.Label -Kind $(if ($entry.Id -eq $PrimaryId) { "Primary" } else { "Secondary" }) -Icon $entry.Icon -Tag $navItem
+        $needsAdmin = ([bool]$navItem.RequiresAdmin -and -not $script:IsAdmin)
+        $go = New-GuiButton -Text $navItem.Label -Kind $(if ($entry.Id -eq $PrimaryId) { "Primary" } else { "Secondary" }) -Icon $(if ($needsAdmin) { "admin" } else { $entry.Icon }) -Tag $navItem
+        $tip = @(@([string]$navItem.Description, $(if ($needsAdmin) { (Get-WinForgeText 'Pede Administrador ao executar') } else { "" })) | Where-Object { -not [string]::IsNullOrEmpty($_) })
+        if ($tip.Count -gt 0) { $go.ToolTip = ($tip -join "`n") }
+        if ($needsAdmin) { Set-GuiAutomationName -Element $go -Name "$($navItem.Label)$(Get-WinForgeText '. Pede Administrador ao executar')" }
         $go.Padding = New-Object System.Windows.Thickness (16, 10, 18, 10)
         $go.Margin = New-Object System.Windows.Thickness (0, 0, 12, 4)
         $go.Add_Click({
@@ -5522,12 +5531,16 @@ function Update-GuiHealthCard {
         # O botão do primeiro ponto (o mais pesado) é o principal da tela; os outros, comuns. Um ponto que se resolve com um
         # dos botões da nota (Verificar o PC) fica sem botão: o da nota faz o mesmo, logo acima.
         if ([bool]$rowPlan.Button) {
-            $fix = New-GuiButton -Text $issue.ButtonText -Kind $(if ([bool]$rowPlan.Primary) { "Primary" } else { "Secondary" }) -Tag $issue
+            # O que pede Administrador, com a janela sem ele, traz o escudo, como os botões da nota (New-GuiHealthButtons).
+            $fixItem = Get-WinForgeNavItem -Id ([string]$issue.Target)
+            $fixAdmin = ($null -ne $fixItem -and [bool]$fixItem.RequiresAdmin -and -not $script:IsAdmin)
+            $fix = New-GuiButton -Text $issue.ButtonText -Kind $(if ([bool]$rowPlan.Primary) { "Primary" } else { "Secondary" }) -Icon $(if ($fixAdmin) { "admin" } else { "" }) -Tag $issue
             $fix.Margin = New-Object System.Windows.Thickness (12, 0, 0, 0)
             $fix.VerticalAlignment = "Center"
+            if ($fixAdmin) { $fix.ToolTip = (Get-WinForgeText 'Pede Administrador ao executar') }
             Set-GuiDock -Element $fix -Side "Right"
             # A gravidade não fica só na cor e no desenho do ícone: o leitor de tela ouve "(grave)".
-            Set-GuiAutomationName -Element $fix -Name "$($issue.ButtonText): $($issue.Text)$(if ($issue.Severe) { (Get-WinForgeText ' (grave)') })"
+            Set-GuiAutomationName -Element $fix -Name "$($issue.ButtonText): $($issue.Text)$(if ($issue.Severe) { (Get-WinForgeText ' (grave)') })$(if ($fixAdmin) { (Get-WinForgeText '. Pede Administrador ao executar') })"
             $fix.Add_Click({
                 param ($sender, $eventArgs)
                 Invoke-GuiNextStep -Next ([string]$sender.Tag.Target) -Title ([string]$sender.Tag.ButtonText)
@@ -5920,8 +5933,8 @@ function Update-GuiChoiceCardLayout {
     <#
     O grupo de escolhas de um cartão de Sobre o WinForge (New-GuiChoiceCard) à direita da frase quando ela fica com pelo
     menos 240 de largura (já no tamanho do texto do Windows) ao lado dele, a mesma regra do cartão da nota do Início
-    (Test-WinForgeHeroWide); senão, embaixo da frase, encostado à esquerda. Antes, as quatro escolhas do Idioma tomavam a
-    largura numa janela estreita, e a frase ficava numa coluna de uma ou duas palavras por linha.
+    (Test-WinForgeHeroWide); senão, embaixo da frase, encostado à esquerda: numa janela estreita, as escolhas ao lado
+    deixariam a frase numa coluna de uma ou duas palavras por linha.
     #>
     param ([Parameter(Mandatory)]$Row)
 
@@ -6648,7 +6661,7 @@ function Request-GuiTweaksRefresh {
     <#
     Atualizar estado (o botão ou o F5) numa página de ajustes: lê tudo de novo sem perder o lugar. A rolagem volta ao ponto
     de antes, e o foco do teclado, para onde estava (o próprio botão, ou a chave em que ele estava), quando a lista fica
-    pronta (Update-GuiTweaksList). Antes, o F5 voltava a página para o topo, e o foco se perdia com a página refeita.
+    pronta (Update-GuiTweaksList).
     #>
     param ([Parameter(Mandatory)][string]$Page)
 
@@ -6696,8 +6709,7 @@ function Restore-GuiTweaksRefreshFocus {
 function Set-GuiTweakFocus {
     <#
     Destaca a linha do ajuste que a pessoa achou na busca (ou cuja chave abriu a tela de execução, na volta dela), a traz
-    para a vista e põe nela o foco do teclado: na chave, como na volta de uma chave que mudou na própria linha. Antes, o
-    foco ficava fora da lista, e o Tab recomeçava do alto da janela.
+    para a vista e põe nela o foco do teclado: na chave, como na volta de uma chave que mudou na própria linha.
     #>
     param ($Row)
 
@@ -6708,7 +6720,7 @@ function Set-GuiTweakFocus {
     $script:FocusRow = $Row
 
     Invoke-GuiDeferred -Action {
-        try { if ($null -ne $script:FocusRow) { $script:FocusRow.BringIntoView() } } catch { }
+        try { if ($null -ne $script:FocusRow) { $script:FocusRow.BringIntoView() } } catch { Write-Verbose "Linha do ajuste na vista: $($_.Exception.Message)" }
 
         try {
             $parts = $(if ($null -ne $script:FocusRow) { $script:TweakRows[[string]$script:FocusRow.Tag] } else { $null })
@@ -7232,15 +7244,19 @@ function Add-GuiNavButton {
         [System.Windows.Automation.AutomationProperties]::SetAcceleratorKey($button, $Shortcut)
     }
 
-    $row = New-Object System.Windows.Controls.StackPanel
-    $row.Orientation = "Horizontal"
+    # O ícone à esquerda e o nome no resto da linha. Com o texto do Windows grande, o nome que não cabe na barra passa
+    # para a linha de baixo, entre as palavras ("Ajustes do / Windows"); uma palavra maior que a barra inteira não é
+    # partida no meio (WrapWithOverflow). Do tamanho normal, a linha fica como era.
+    $row = New-Object System.Windows.Controls.DockPanel
+    $row.LastChildFill = $true
 
     $icon = New-GuiIcon -Name (Get-WinForgeIconName -Id $Id) -Size 18 -Color $script:Theme.Muted
     $icon.Margin = New-Object System.Windows.Thickness (0, 0, 12, 0)
+    Set-GuiDock -Element $icon -Side "Left"
     [void]$row.Children.Add($icon)
 
     $label = New-GuiText -Text $Title -Size $script:Type.Body
-    $label.TextWrapping = "NoWrap"
+    $label.TextWrapping = "WrapWithOverflow"
     $label.VerticalAlignment = "Center"
     # A barra lateral é montada uma vez: o tamanho acompanha o do texto do Windows pelo recurso, sem refazer o botão.
     $label.SetResourceReference([System.Windows.Controls.TextBlock]::FontSizeProperty, "BodySize")
@@ -7269,8 +7285,7 @@ function Add-GuiNavButton {
     $script:NavParts[$Id] = @{ Button = $button; Icon = $icon; Label = $label }
 
     $button.Add_Click({
-        param ($sender, $eventArgs)
-        Show-GuiPage -Id ([string]$sender.Tag)
+        Show-GuiPage -Id ([string]$this.Tag)
     })
 
     if ($Footer) {
@@ -7873,7 +7888,7 @@ $script:HomeReaderTimer.Add_Tick({
 $script:HomeStampTimer = New-Object System.Windows.Threading.DispatcherTimer
 $script:HomeStampTimer.Interval = [TimeSpan]::FromMinutes(1)
 $script:HomeStampTimer.Add_Tick({
-    try { Update-GuiHomeStampAge } catch { }
+    try { Update-GuiHomeStampAge } catch { Write-Verbose "Hora da leitura do Início: $($_.Exception.Message)" }
 })
 
 # O índice da busca (com o catálogo de ajustes), o vocabulário da correção de digitação e a grafia das palavras corrigidas

@@ -463,12 +463,14 @@ function Measure-WinForgeFolderItems {
                     }
                 }
                 catch {
-                    # Item removido ou inacessível durante a leitura.
+                    # Item removido ou inacessível durante a leitura (só no erro: o caminho de sempre não chama função).
+                    Write-Verbose "Medida, um item de $($frame[0]): $($_.Exception.Message)"
                 }
             }
         }
         catch {
             # Pasta inacessível: segue com as demais.
+            Write-Verbose "Medida, a pasta $($frame[0]): $($_.Exception.Message)"
         }
     }
 
@@ -641,7 +643,8 @@ function Test-WinForgeCleanupTargetSafe {
         return $false
     }
 
-    $protected = @($env:USERPROFILE, $env:WINDIR, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, $env:SystemDrive)
+    # As pastas do Windows e dos programas pelas duas fontes (Get-WinForgeSystemFolderRoots), e a unidade do Windows também.
+    $protected = @(@($env:USERPROFILE) + @(Get-WinForgeSystemFolderRoots) + @($env:SystemDrive, (Get-WinForgeSystemDrive)))
 
     foreach ($candidate in $protected) {
         if ([string]::IsNullOrWhiteSpace($candidate)) { continue }
@@ -679,7 +682,7 @@ function Get-WinForgePersonalFolders {
 
     $folders = @(
         foreach ($name in @("Desktop", "MyDocuments", "MyPictures", "MyMusic", "MyVideos", "Favorites")) {
-            try { [Environment]::GetFolderPath($name) } catch { }
+            try { [Environment]::GetFolderPath($name) } catch { Write-Verbose "Pastas pessoais, $($name): $($_.Exception.Message)" }
         }
         if (-not $ExcludeDownloads) { (Get-WinForgeDownloadsPath) }
         $env:OneDrive
@@ -880,14 +883,16 @@ function Test-WinForgeTempFolderSafe {
 
     if ($RequireTempName) {
         # Dentro do Windows, só a própria Temp do Windows (C:\Windows\WinSxS\Temp, por exemplo, é da manutenção do
-        # Windows); dentro dos programas e dos dados deles (Arquivos de Programas, ProgramData), nenhuma.
-        $windowsRoot = $(if (-not [string]::IsNullOrWhiteSpace($env:WINDIR)) { $env:WINDIR } else { $env:SystemRoot })
+        # Windows); dentro dos programas e dos dados deles (Arquivos de Programas, ProgramData), nenhuma. As pastas vêm
+        # das duas fontes (Get-WinForgeSystemFolderRoots): só pelas variáveis, um programa da conta que trocasse a TEMP e
+        # a windir levaria a trava para outra pasta.
+        $isWindowsTemp = ((Get-WinForgePathRelation -Path $full -Other (Get-WinForgeWindowsTempPath)) -eq "Same")
 
-        if ((Get-WinForgePathRelation -Path $full -Other $windowsRoot) -eq "Inside" -and (Get-WinForgePathRelation -Path $full -Other (Get-WinForgeWindowsTempPath)) -ne "Same") {
-            return $false
+        foreach ($windowsRoot in @(Get-WinForgeSystemFolderRoots -Kind Windows)) {
+            if ((Get-WinForgePathRelation -Path $full -Other $windowsRoot) -eq "Inside" -and -not $isWindowsTemp) { return $false }
         }
 
-        foreach ($programs in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432, $env:ProgramData)) {
+        foreach ($programs in @(Get-WinForgeSystemFolderRoots -Kind Programs)) {
             if ((Get-WinForgePathRelation -Path $full -Other $programs) -eq "Inside") { return $false }
         }
 
@@ -907,15 +912,54 @@ function Test-WinForgeTempFolderSafe {
 }
 
 
+function Get-WinForgeSystemFolderRoots {
+    <#
+    As pastas do Windows e dos programas que as travas da Limpeza protegem, pelas duas fontes: as que o próprio Windows
+    informa (Get-WinForgeWindowsFolder, Get-WinForgeProgramFilesFolders, Get-WinForgeProgramDataFolder) e as das
+    variáveis de ambiente (windir, SystemRoot, ProgramFiles, ProgramFiles(x86), ProgramW6432, ProgramData). As variáveis
+    vêm do perfil da conta (HKCU\Environment), que qualquer programa dela troca sem pedir Administrador, também no
+    WinForge elevado: sozinhas, levariam a trava para outro lugar e deixariam a pasta de verdade sem proteção. Juntas,
+    a trava cobre as duas; num PC comum, são as mesmas. Kind: Windows (só a pasta do Windows), Programs (Arquivos de
+    Programas e ProgramData) ou All. Só caminhos completos, sem repetir.
+    #>
+    param ([ValidateSet("Windows", "Programs", "All")][string]$Kind = "All")
+
+    $candidates = @()
+
+    if ($Kind -in @("Windows", "All")) {
+        $candidates += @((Get-WinForgeWindowsFolder), $env:WINDIR, $env:SystemRoot)
+    }
+
+    if ($Kind -in @("Programs", "All")) {
+        $programFiles = Get-WinForgeProgramFilesFolders
+        $candidates += @([string]$programFiles.Native, [string]$programFiles.X86, (Get-WinForgeProgramDataFolder), $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432, $env:ProgramData)
+    }
+
+    $roots = New-Object System.Collections.Generic.List[string]
+    $seen = New-Object "System.Collections.Generic.HashSet[string]" ([StringComparer]::OrdinalIgnoreCase)
+
+    foreach ($candidate in $candidates) {
+        $text = ([string]$candidate).Trim()
+        if ([string]::IsNullOrEmpty($text) -or -not [IO.Path]::IsPathRooted($text)) { continue }
+
+        $text = $text.TrimEnd([char]92, [char]47)
+        if ($text.Length -gt 0 -and $seen.Add($text)) { $roots.Add($text) }
+    }
+
+    return @($roots)
+}
+
+
 function Test-WinForgeSystemDataPath {
     <#
     Se o caminho é, contém ou fica dentro de uma pasta do Windows, dos programas (Arquivos de Programas e ProgramData) ou
     dos dados dos programas (AppData Local e Roaming). Uma pasta da pessoa (a Downloads, a dos duplicados) num desses
-    lugares levaria a limpeza a arquivos do sistema e dos programas.
+    lugares levaria a limpeza a arquivos do sistema e dos programas. As do Windows e dos programas, pelas duas fontes
+    (Get-WinForgeSystemFolderRoots).
     #>
     param ([AllowEmptyString()][string]$Path)
 
-    foreach ($protected in @($env:WINDIR, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramW6432, $env:ProgramData, $env:LOCALAPPDATA, $env:APPDATA)) {
+    foreach ($protected in @(@(Get-WinForgeSystemFolderRoots) + @($env:LOCALAPPDATA, $env:APPDATA))) {
         if ((Get-WinForgePathRelation -Path $Path -Other $protected) -ne "None") { return $true }
     }
 
@@ -1117,14 +1161,10 @@ function Get-WinForgeUserTempPath {
 
 
 function Get-WinForgeWindowsTempPath {
-    # A pasta Temp do Windows, ou "" quando nem WINDIR nem SystemRoot existem.
-    $windows = $(if (-not [string]::IsNullOrWhiteSpace($env:WINDIR)) { $env:WINDIR } else { $env:SystemRoot })
-
-    if ([string]::IsNullOrWhiteSpace($windows)) {
-        return ""
-    }
-
-    return (Join-Path $windows "Temp")
+    # A pasta Temp do Windows, na pasta do Windows que ele mesmo informa (Get-WinForgeWindowsFolder), e não pelas
+    # variáveis windir e SystemRoot: um programa da conta as troca no perfil, também no WinForge elevado, e a limpeza
+    # apagaria, como Administrador, a pasta Temp que ele escolhesse.
+    return (Join-Path (Get-WinForgeWindowsFolder) "Temp")
 }
 
 
@@ -1148,7 +1188,7 @@ function Set-WinForgeRecycleBinNext {
     <#
     A faixa de uma ferramenta que mandou itens para a Lixeira (Downloads, duplicados, restos de programas): o título diz
     quantos foram, a frase diz que o espaço só volta ao esvaziá-la, e o botão Esvaziar a Lixeira leva direto à tela que
-    faz isso (antes, só o texto apontava o caminho). Numa ressalva (alguns itens ficaram), o título e a frase continuam os
+    faz isso. Numa ressalva (alguns itens ficaram), o título e a frase continuam os
     da ressalva, que dizem o que ficou, e só o botão entra: o que foi para a Lixeira também espera ser esvaziado. Devolve
     o próprio resultado.
     #>
@@ -1209,6 +1249,7 @@ function Get-WinForgeRecycleBinFolders {
             }
             catch {
                 # Unidade que some ou não responde (leitor de cartão vazio): fica de fora.
+                Write-Verbose "Lixeira, a unidade $($drive.Name): $($_.Exception.Message)"
             }
         }
     )
@@ -1597,7 +1638,7 @@ function Invoke-WinForgeQuickCleanup {
                 }
                 elseif (-not $Embedded) {
                     # Nada liberado com a limpeza feita: o que saiu eram pastas e arquivos vazios (ou o que saiu não pôde ser
-                    # medido). Antes, a faixa dizia "Tudo certo" e "Liberou 0 B".
+                    # medido).
                     [void](Set-WinForgeResultView -Result $result -Headline (Get-WinForgeText 'Limpeza concluída') -Note (Get-WinForgeCleanupZeroNote -Unmeasured $unmeasured))
                 }
             }
@@ -1827,6 +1868,7 @@ function Test-WinForgeItemInUse {
             }
             catch {
                 # Subpasta que não abre: a remoção dela vai falhar e ser contada, sem janela do Windows.
+                Write-Verbose "Em uso, uma subpasta de $($Path): $($_.Exception.Message)"
             }
         }
     }
@@ -1970,9 +2012,9 @@ function Clear-WinForgeDownloads {
             Write-Host ""
 
             # Sem Lixeira na unidade (pendrive, unidade de rede, Lixeira desligada), o Windows apagaria em definitivo o que
-            # fosse "para a Lixeira": a opção nem aparece, e a tela diz por quê antes da pergunta. Antes, a pessoa escolhia
-            # a Lixeira, ouvia que nada tinha saído e precisava começar de novo. Com Lixeira, um item maior que o limite
-            # dela ficaria onde está: dito antes da escolha, a pessoa decide entre deixá-lo e a exclusão permanente.
+            # fosse "para a Lixeira": a opção nem aparece, e a tela diz por quê antes da pergunta. Com Lixeira, um item
+            # maior que o limite dela ficaria onde está: dito antes da escolha, a pessoa decide entre deixá-lo e a
+            # exclusão permanente.
             $binProblem = Get-WinForgeRecycleBinProblem -Path $downloadsPath
             $destinations = @()
 
@@ -2052,51 +2094,60 @@ function Invoke-WinForgeDownloadsRemoval {
     $position = 0
     $activity = (Get-WinForgeText 'Limpar a pasta Downloads')
 
-    foreach ($entry in $Selected) {
-        $position++
-        Write-WinForgeCleanupProgress -Activity $activity -Current $position -Total $Selected.Count
+    try {
+        foreach ($entry in $Selected) {
+            $position++
+            Write-WinForgeCleanupProgress -Activity $activity -Current $position -Total $Selected.Count
 
-        # Maior que o limite da Lixeira, o Windows apagaria em definitivo, sem perguntar: o item fica, e o balanço diz por quê.
-        if (-not $Permanent) {
-            try { $limit = [int64](Get-WinForgeRecycleBinCapacity -Root ([IO.Path]::GetPathRoot([IO.Path]::GetFullPath([string]$entry.Path)))).MaxBytes } catch { $limit = [int64]0 }
+            # Maior que o limite da Lixeira, o Windows apagaria em definitivo, sem perguntar: o item fica, e o balanço diz por quê.
+            if (-not $Permanent) {
+                try { $limit = [int64](Get-WinForgeRecycleBinCapacity -Root ([IO.Path]::GetPathRoot([IO.Path]::GetFullPath([string]$entry.Path)))).MaxBytes } catch { $limit = [int64]0 }
 
-            if ($limit -gt 0 -and [int64]$entry.SizeBytes -gt $limit) {
-                $tooBig++
-                continue
+                if ($limit -gt 0 -and [int64]$entry.SizeBytes -gt $limit) {
+                    $tooBig++
+                    continue
+                }
+            }
+
+            try {
+                # Na exclusão permanente não há janela do Windows: o que estiver em uso simplesmente fica.
+                if (-not $Permanent -and (Test-WinForgeItemInUse -Path $entry.Path -IsDirectory:$entry.IsDirectory)) {
+                    throw (Get-WinForgeText 'em uso')
+                }
+
+                if ($Permanent) {
+                    Remove-WinForgeItem -Path $entry.Path
+                }
+                else {
+                    Move-WinForgeItemToRecycleBin -Path $entry.Path -IsDirectory:$entry.IsDirectory -SizeBytes ([int64]$entry.SizeBytes)
+                }
+
+                # Get-Item -Force e não Test-Path: um atalho quebrado "não existe" para o Test-Path, mas continua na pasta.
+                if ($null -ne (Get-Item -LiteralPath $entry.Path -Force -ErrorAction SilentlyContinue)) {
+                    throw (Get-WinForgeText 'o item continua na pasta')
+                }
+
+                $done++
+                $bytes += [int64]$entry.SizeBytes
+            }
+            catch {
+                if ($null -eq (Get-Item -LiteralPath $entry.Path -Force -ErrorAction SilentlyContinue)) {
+                    # Já não está na pasta (saiu apesar do erro, ou alguém o tirou antes): não há o que contar como ignorado.
+                    continue
+                }
+
+                $skipped++
+
+                # De uma pasta que não saiu inteira, conta só o que saiu dela.
+                $bytes += Get-WinForgeFreedFromPartial -Entry $entry
             }
         }
-
-        try {
-            # Na exclusão permanente não há janela do Windows: o que estiver em uso simplesmente fica.
-            if (-not $Permanent -and (Test-WinForgeItemInUse -Path $entry.Path -IsDirectory:$entry.IsDirectory)) {
-                throw (Get-WinForgeText 'em uso')
-            }
-
-            if ($Permanent) {
-                Remove-WinForgeItem -Path $entry.Path
-            }
-            else {
-                Move-WinForgeItemToRecycleBin -Path $entry.Path -IsDirectory:$entry.IsDirectory -SizeBytes ([int64]$entry.SizeBytes)
-            }
-
-            # Get-Item -Force e não Test-Path: um atalho quebrado "não existe" para o Test-Path, mas continua na pasta.
-            if ($null -ne (Get-Item -LiteralPath $entry.Path -Force -ErrorAction SilentlyContinue)) {
-                throw (Get-WinForgeText 'o item continua na pasta')
-            }
-
-            $done++
-            $bytes += [int64]$entry.SizeBytes
-        }
-        catch {
-            if ($null -eq (Get-Item -LiteralPath $entry.Path -Force -ErrorAction SilentlyContinue)) {
-                # Já não está na pasta (saiu apesar do erro, ou alguém o tirou antes): não há o que contar como ignorado.
-                continue
-            }
-
-            $skipped++
-
-            # De uma pasta que não saiu inteira, conta só o que saiu dela.
-            $bytes += Get-WinForgeFreedFromPartial -Entry $entry
+    }
+    finally {
+        # Como atalhos, duplicados e restos, o que saiu da pasta fica no Histórico de mudanças (também pelo Otimizar).
+        # No finally: parar a ação no meio não deixa sem anotação o que já saiu.
+        if ($done -gt 0) {
+            [void](Add-WinForgeChange -Action (Get-WinForgeText 'Pasta Downloads') -Text (Get-WinForgeDownloadsRemovalDetail -Count $done -Bytes $bytes -Permanent:$Permanent))
         }
     }
 
@@ -2148,7 +2199,7 @@ function Invoke-WinForgeDownloadsRemoval {
     }
 
     # Mandar para a Lixeira não libera espaço no disco; só a exclusão permanente libera.
-    $detail = $(if ($Permanent) { (Get-WinForgeText '{0}, liberou {1}' "$(Format-WinForgeCount -Count $done -One (Get-WinForgeText 'item excluído') -Many (Get-WinForgeText 'itens excluídos'))" "$bytesText") } else { (Get-WinForgeText '{0} à Lixeira ({1})' "$(Format-WinForgeCount -Count $done -One (Get-WinForgeText 'item enviado') -Many (Get-WinForgeText 'itens enviados'))" "$bytesText") })
+    $detail = Get-WinForgeDownloadsRemovalDetail -Count $done -Bytes $bytes -Permanent:$Permanent
     $freed = $(if ($Permanent) { $bytes } else { [int64]0 })
 
     if ($skipped + $tooBig -gt 0) {
@@ -2174,6 +2225,24 @@ function Invoke-WinForgeDownloadsRemoval {
     }
 
     return $okResult
+}
+
+
+function Get-WinForgeDownloadsRemovalDetail {
+    # O que saiu da pasta Downloads, numa linha: o detalhe do resultado e a anotação no Histórico de mudanças.
+    param (
+        [int]$Count,
+        [int64]$Bytes,
+        [switch]$Permanent
+    )
+
+    $bytesText = Format-WinForgeBytes -Bytes $Bytes
+
+    if ($Permanent) {
+        return (Get-WinForgeText '{0}, liberou {1}' "$(Format-WinForgeCount -Count $Count -One (Get-WinForgeText 'item excluído') -Many (Get-WinForgeText 'itens excluídos'))" "$bytesText")
+    }
+
+    return (Get-WinForgeText '{0} à Lixeira ({1})' "$(Format-WinForgeCount -Count $Count -One (Get-WinForgeText 'item enviado') -Many (Get-WinForgeText 'itens enviados'))" "$bytesText")
 }
 
 
@@ -2503,10 +2572,10 @@ function Get-WinForgeShaderCachePaths {
 
 
 function Get-WinForgeMemoryDumpFile {
-    # O despejo completo da última tela azul (MEMORY.DMP, na pasta do Windows): costuma ter vários GB, e a Limpeza de Disco
-    # do Windows também o oferece. "" quando não se sabe onde fica o Windows.
+    # O despejo completo da última tela azul (MEMORY.DMP, na pasta do Windows que ele mesmo informa): costuma ter vários
+    # GB, e a Limpeza de Disco do Windows também o oferece. "" quando não se sabe onde fica o Windows.
     param (
-        [string]$Windows = $(if (-not [string]::IsNullOrWhiteSpace($env:WINDIR)) { $env:WINDIR } else { $env:SystemRoot })
+        [string]$Windows = (Get-WinForgeWindowsFolder)
     )
 
     if ([string]::IsNullOrWhiteSpace($Windows)) { return "" }
@@ -2519,7 +2588,7 @@ function Get-WinForgeCrashDumpPaths {
     # Despejos de memória: o dos programas que travaram (do usuário) e os pequenos da tela azul (do Windows).
     param (
         [string]$LocalAppData = $env:LOCALAPPDATA,
-        [string]$Windows = $(if (-not [string]::IsNullOrWhiteSpace($env:WINDIR)) { $env:WINDIR } else { $env:SystemRoot })
+        [string]$Windows = (Get-WinForgeWindowsFolder)
     )
 
     return @(
@@ -2569,8 +2638,10 @@ function Get-WinForgeCleanupTargets {
     # O que a limpeza personalizada sabe esvaziar. Selected = vem marcado (temporários e relatórios, que o Windows
     # recria sozinho); caches de navegador e Lixeira ficam por conta de quem escolhe. Size é preenchido por
     # Measure-WinForgeCleanupTarget.
-    $windows = $(if (-not [string]::IsNullOrWhiteSpace($env:WINDIR)) { $env:WINDIR } else { $env:SystemRoot })
-    $programData = $env:ProgramData
+    # A pasta do Windows e a ProgramData que o próprio Windows informa, e não as variáveis da conta: o que sai daqui sai
+    # como Administrador. As pastas da conta (a Temp, os caches, os despejos dos programas) são dela mesma.
+    $windows = Get-WinForgeWindowsFolder
+    $programData = Get-WinForgeProgramDataFolder
 
     $errorReports = @()
     if (-not [string]::IsNullOrWhiteSpace($programData)) {
@@ -2708,9 +2779,10 @@ function Get-WinForgeUserFolderSizes {
 function Get-WinForgeSystemSpaceFiles {
     # Arquivos e pastas grandes do sistema que a pessoa costuma querer conhecer. Size nulo = não existe (Unreadable falso)
     # ou existe e não pôde ser lido (Unreadable verdadeiro).
-    $drive = $(if (-not [string]::IsNullOrWhiteSpace($env:SystemDrive)) { $env:SystemDrive } else { "C:" })
+    # A unidade e a pasta do Windows que ele mesmo informa, e não as variáveis da conta, que levariam a análise a outro lugar.
+    $drive = Get-WinForgeSystemDrive
     $driveRoot = $drive.TrimEnd([char]92, [char]47) + [IO.Path]::DirectorySeparatorChar
-    $windows = $(if (-not [string]::IsNullOrWhiteSpace($env:WINDIR)) { $env:WINDIR } else { Join-Path $driveRoot "Windows" })
+    $windows = Get-WinForgeWindowsFolder
 
     $entries = @(
         @{ Label = (Get-WinForgeText 'Hibernação (hiberfil.sys)'); Path = (Join-Path $driveRoot "hiberfil.sys"); Folder = $false; Hint = (Get-WinForgeText 'sai com o ajuste Desativar hibernação, na página Ajustes do Windows') },
@@ -2926,7 +2998,7 @@ function Show-WinForgeSpaceAnalysis {
         # Os tamanhos são estimativas: arquivos sem permissão de leitura não entram na soma.
 
         # A faixa da janela: o espaço livre como título (amarelo com pouco espaço), o que a limpeza libera embaixo e o botão
-        # para a Limpeza personalizada, que é onde se escolhe o que tirar. Antes, a análise terminava sem faixa.
+        # para a Limpeza personalizada, que é onde se escolhe o que tirar.
         $lead = $(if ($unmeasured.Count -gt 0) { (Get-WinForgeText 'Pelo menos') } else { (Get-WinForgeText 'Até') })
         $note = $(if ($sum -gt 0) { (Get-WinForgeText '{0} {1} podem ser liberados na Limpeza personalizada.' "$lead" "$(Format-WinForgeBytes -Bytes $sum)") } elseif ($unmeasured.Count -eq 0) { (Get-WinForgeText 'Não há temporários, relatórios nem caches acumulados.') } else { "" })
         if ($unmeasured.Count -gt 0) { $note = ((Get-WinForgeText '{0} Não foi possível medir: {1}.' "$note" "$(Join-WinForgeList -Items @($unmeasured))")).Trim() }
@@ -3236,7 +3308,7 @@ function Get-WinForgeCleanupPageStatus {
     Cada linha tem Label, Text, Level (Normal | Warn | Muted) e Opens. Só lê o tamanho da unidade, que é imediato.
     Com pouco espaço, a linha é um botão que abre a Limpeza personalizada (Opens): o mesmo caminho do "Liberar espaço" do
     Início, da Verificação do PC e do aviso do monitor, porque ela mede tudo o que dá para tirar e já vem com o que o
-    Windows refaz sozinho marcado. Antes, a faixa dizia "comece pela Limpeza rápida", que só tira os temporários.
+    Windows refaz sozinho marcado.
     #>
     $space = $null
 

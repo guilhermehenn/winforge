@@ -127,7 +127,7 @@ function New-WinForgeScheduleTaskXml {
     $escape = { param ($text) [System.Security.SecurityElement]::Escape($text) }
     $startBoundary = $Start.ToString("yyyy-MM-dd'T'HH:mm:ss", [System.Globalization.CultureInfo]::InvariantCulture)
     $months = (@("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December") | ForEach-Object { "<$_ />" }) -join ""
-    $description = (Get-WinForgeText 'Manutenção mensal do WinForge: limpa os temporários do usuário com mais de 7 dias e salva um relatório. Não esvazia a Lixeira nem altera o sistema. Para remover, use o WinForge (Manutenção > Manutenção agendada) ou apague esta tarefa.')
+    $description = (Get-WinForgeText 'Manutenção agendada do WinForge: limpa os temporários do usuário com mais de 7 dias e salva um relatório. Não esvazia a Lixeira nem altera o sistema. Para remover, use o WinForge (Manutenção > Manutenção agendada) ou apague esta tarefa.')
 
     return @"
 <?xml version="1.0" encoding="UTF-16"?>
@@ -289,9 +289,10 @@ function Get-WinForgeScheduleStatus {
     }
     catch {
         # Tarefa que não existe é "não agendada"; o Agendador que não respondeu (serviço parado, acesso negado, RPC
-        # indisponível, o prazo esgotado) é não saber, e a tela diz isso em vez de "não agendada".
+        # indisponível, o prazo esgotado) é não saber, e a tela diz isso em vez de "não agendada". O texto do erro vem no
+        # idioma do Windows: português, inglês e espanhol, como o "não existe" da remoção.
         $category = [string]$_.CategoryInfo.Category
-        $status.QueryFailed = ($_.Exception -is [System.TimeoutException] -or $category -in @("PermissionDenied", "ResourceUnavailable", "ConnectionError", "OpenError") -or [string]$_.Exception.Message -match '(?i)0x80070005|0x800706BA|0x80070422|access is denied|acesso negado')
+        $status.QueryFailed = ($_.Exception -is [System.TimeoutException] -or $category -in @("PermissionDenied", "ResourceUnavailable", "ConnectionError", "OpenError") -or [string]$_.Exception.Message -match '(?i)0x80070005|0x800706BA|0x80070422|access is denied|acesso negado|acceso denegado')
         return $status
     }
 
@@ -324,6 +325,7 @@ function Get-WinForgeScheduleStatus {
     }
     catch {
         # O dia e o script são informação extra; a tarefa continua instalada.
+        Write-Verbose "Manutenção agendada (o XML da tarefa): $($_.Exception.Message)"
     }
 
     if ($status.ScriptPath) {
@@ -338,6 +340,7 @@ function Get-WinForgeScheduleStatus {
         }
         catch {
             # Sem saber onde o WinForge está, não dá para comparar; o script que falta continua sendo conferido acima.
+            Write-Verbose "Manutenção agendada (a pasta do WinForge): $($_.Exception.Message)"
         }
     }
 
@@ -352,6 +355,7 @@ function Get-WinForgeScheduleStatus {
     }
     catch {
         # Sem os detalhes da execução, mostra só que está agendada.
+        Write-Verbose "Manutenção agendada (a última execução): $($_.Exception.Message)"
     }
 
     if ($null -ne $status.LastRun -and $null -ne $status.LastResult) {
@@ -471,7 +475,9 @@ function Get-WinForgeScheduleUntrustedWriters {
     # SYSTEM, Administradores e TrustedInstaller.
     $trusted = @("S-1-5-18", "S-1-5-32-544", "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464")
 
-    try { $trusted += (New-Object System.Security.Principal.NTAccount $User).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { }
+    # Sem o SID da conta, ela ainda é reconhecida pelo nome (Test-WinForgeScheduleSameAccount, logo abaixo).
+    try { $trusted += (New-Object System.Security.Principal.NTAccount $User).Translate([System.Security.Principal.SecurityIdentifier]).Value }
+    catch { Write-Verbose "Manutenção agendada (o SID de $User): $($_.Exception.Message)" }
 
     # Gravar, acrescentar, apagar o que está dentro, apagar, trocar as permissões, tomar posse, e os genéricos de gravação.
     $writeMask = [int64](0x2 -bor 0x4 -bor 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000)
@@ -829,7 +835,9 @@ function Invoke-WinForgeScheduledMaintenance {
         Write-WinForgeStateJson -Path (Get-WinForgeScheduledRunPath) -InputObject $document
     }
     catch {
-        # O registro é um complemento da tela; a limpeza e o relatório já foram feitos.
+        # O registro é um complemento da tela; a limpeza e o relatório já foram feitos. A tarefa roda sem janela: o aviso
+        # fica no log desta execução, o único lugar onde alguém pode vê-lo depois.
+        Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Não foi possível gravar o registro desta execução: {0}' "$($_.Exception.Message)")
     }
 
     $result.Etapa = (Get-WinForgeText 'Manutenção agendada')

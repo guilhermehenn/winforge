@@ -238,33 +238,37 @@ function Remove-WinForgeStartupLeftovers {
     $removed = @()
     $problems = @()
 
-    foreach ($item in @($Items)) {
-        $label = Get-WinForgeStartupDisplayName -Item $item
+    try {
+        foreach ($item in @($Items)) {
+            $label = Get-WinForgeStartupDisplayName -Item $item
 
-        try {
-            Remove-WinForgeStartupLeftover -Item $item
+            try {
+                Remove-WinForgeStartupLeftover -Item $item
 
-            if (Test-WinForgeStartupLeftoverGone -Item $item) {
-                $removed += $label
-                Write-WinForgeStatus -Type Success -Message (Get-WinForgeText '{0}: removido da inicialização.' "$label")
+                if (Test-WinForgeStartupLeftoverGone -Item $item) {
+                    $removed += $label
+                    Write-WinForgeStatus -Type Success -Message (Get-WinForgeText '{0}: removido da inicialização.' "$label")
+                }
+                else {
+                    $problems += [PSCustomObject]@{ Name = $label; Detail = (Get-WinForgeText 'o Windows não manteve a mudança') }
+                    Write-WinForgeStatus -Type Error -Message (Get-WinForgeText '{0}: o Windows não manteve a mudança.' "$label")
+                }
             }
-            else {
-                $problems += [PSCustomObject]@{ Name = $label; Detail = (Get-WinForgeText 'o Windows não manteve a mudança') }
-                Write-WinForgeStatus -Type Error -Message (Get-WinForgeText '{0}: o Windows não manteve a mudança.' "$label")
+            catch {
+                $problems += [PSCustomObject]@{ Name = $label; Detail = $_.Exception.Message.TrimEnd('.') }
+                Write-WinForgeStatus -Type Error -Message "${label}: $($_.Exception.Message.TrimEnd('.'))."
             }
         }
-        catch {
-            $problems += [PSCustomObject]@{ Name = $label; Detail = $_.Exception.Message.TrimEnd('.') }
-            Write-WinForgeStatus -Type Error -Message "${label}: $($_.Exception.Message.TrimEnd('.'))."
+    }
+    finally {
+        # No finally: parar no meio não deixa sem anotação o que já saiu.
+        if ($removed.Count -gt 0) {
+            $text = $(if ($removed.Count -eq 1) { (Get-WinForgeText '{0} removido (o programa não estava mais no PC)' "$($removed[0])") } else { (Get-WinForgeText '{0} itens removidos (os programas não estavam mais no PC): {1}' "$($removed.Count)" "$(Join-WinForgeList -Items $removed)") })
+            [void](Add-WinForgeChange -Action (Get-WinForgeText 'Inicialização') -Text $text)
         }
     }
 
     Write-Host ""
-
-    if ($removed.Count -gt 0) {
-        $text = $(if ($removed.Count -eq 1) { (Get-WinForgeText '{0} removido (o programa não estava mais no PC)' "$($removed[0])") } else { (Get-WinForgeText '{0} itens removidos (os programas não estavam mais no PC): {1}' "$($removed.Count)" "$(Join-WinForgeList -Items $removed)") })
-        [void](Add-WinForgeChange -Action (Get-WinForgeText 'Inicialização') -Text $text)
-    }
 
     $total = @($Items).Count
     $names = Join-WinForgeList -Items @($problems | ForEach-Object { $_.Name })
@@ -579,7 +583,9 @@ function Get-WinForgeStartupAdvice {
         return (Get-WinForgeText 'antivírus; deixe ligado')
     }
 
-    $windows = $(if (-not [string]::IsNullOrWhiteSpace($env:WINDIR)) { $env:WINDIR } else { [string]$env:SystemRoot })
+    # A pasta do Windows que ele mesmo informa (Get-WinForgeWindowsFolder), e não a variável windir: um programa da conta a
+    # troca no perfil, e o que ele pusesse na pasta escolhida passaria por "do Windows".
+    $windows = Get-WinForgeWindowsFolder
     $command = ([Environment]::ExpandEnvironmentVariables([string](Get-WinForgeJsonValue -Object $Item -Name "Command" -Default ""))).Trim().TrimStart('"')
 
     if (-not [string]::IsNullOrWhiteSpace($windows) -and $command.StartsWith($windows.TrimEnd('\') + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -1008,6 +1014,14 @@ function Set-WinForgeStartupItems {
             Write-WinForgeStatus -Type Warning -Notice -Message (Get-WinForgeText 'As tarefas agendadas não puderam ser lidas: {0}.' "$tasksProblem")
         }
 
+        # Com as variáveis de pastas do Windows levadas para outro lugar, nada é dado como sobra de programa desinstalado
+        # (Test-WinForgeStartupTargetMissing): a tela sozinha, a que tira as sobras, diz por quê.
+        $redirected = $(if ($Review) { @() } else { @(Get-WinForgeRedirectedFolderVariables) })
+
+        if ($redirected.Count -gt 0) {
+            Write-WinForgeStatus -Type Warning -Notice -Message (Get-WinForgeText 'As variáveis de ambiente desta conta levam pastas do Windows para outro lugar ({0}): o que sobrou de programas desinstalados não é procurado. Confira as variáveis de usuário em Propriedades do Sistema > Variáveis de Ambiente.' "$(Join-WinForgeList -Items $redirected)")
+        }
+
         # A lista mostra só o que o WinForge consegue mudar agora, para nenhuma marca ser de enfeite:
         # - elevado com outra conta, os itens de uma conta só (HKCU, pasta Inicializar, tarefas e aplicativos da conta) são
         #   os dessa conta, não os da pessoa logada: mudar ali seria mexer no perfil errado;
@@ -1056,7 +1070,12 @@ function Set-WinForgeStartupItems {
 
         # Desativar não remove o programa (ele continua instalado, e o item continua no Gerenciador de Tarefas e em
         # Configurações, Aplicativos, Inicialização, de onde também pode ser reativado); a tela não precisa explicar isso.
-        Write-WinForgeKeyValue -Label (Get-WinForgeText 'Abrem com o Windows') -Value $enabled.Count
+        # "Abrem com o Windows" conta como o Gerenciador de Tarefas, o Verificar o PC e o "Antes e depois" do Otimizar (as
+        # chaves Run, as pastas Inicializar e os aplicativos da Store); as tarefas agendadas, que só esta tela mostra,
+        # vêm numa linha à parte.
+        $enabledTasks = @($enabled | Where-Object { [string]$_.Source -eq $script:WinForgeStartupTaskSource }).Count
+        Write-WinForgeKeyValue -Label (Get-WinForgeText 'Abrem com o Windows') -Value ($enabled.Count - $enabledTasks)
+        if ($enabledTasks -gt 0) { Write-WinForgeKeyValue -Label (Get-WinForgeText 'Tarefas agendadas') -Value $enabledTasks }
         Write-WinForgeKeyValue -Label (Get-WinForgeText 'Desativados') -Value $disabled.Count
         if ($leftovers.Count -gt 0) { Write-WinForgeKeyValue -Label (Get-WinForgeText 'Restos de programas desinstalados') -Value $leftovers.Count -Level Warn }
         Write-Host ""
@@ -1100,35 +1119,56 @@ function Set-WinForgeStartupItems {
         $doneItems = @()
         $changedOff = @()
         $changedOn = @()
+        $undoable = @()
 
-        foreach ($change in @($changes)) {
-            $item = $change.Item
-            $targetEnabled = [bool]$change.Enabled
+        try {
+            foreach ($change in @($changes)) {
+                $item = $change.Item
+                $targetEnabled = [bool]$change.Enabled
 
-            # O nome da tela, nas mensagens, na faixa e no Histórico; o desfazer guarda o do arquivo (Name).
-            $label = Get-WinForgeStartupDisplayName -Item $item
+                # O nome da tela, nas mensagens, na faixa e no Histórico; o desfazer guarda o do arquivo (Name).
+                $label = Get-WinForgeStartupDisplayName -Item $item
 
-            try {
-                Set-WinForgeStartupItemEnabled -Item $item -Enabled $targetEnabled
+                try {
+                    Set-WinForgeStartupItemEnabled -Item $item -Enabled $targetEnabled
 
-                # Confere no Windows se o estado deste item (e não de outro com o mesmo nome) mudou de fato.
-                $after = Get-WinForgeStartupItemEnabled -Item $item
+                    # Confere no Windows se o estado deste item (e não de outro com o mesmo nome) mudou de fato.
+                    $after = Get-WinForgeStartupItemEnabled -Item $item
 
-                if ($null -ne $after -and [bool]$after -eq $targetEnabled) {
-                    $changed++
-                    $undo = ConvertTo-WinForgeStartupUndoItem -Item $item -Enabled (-not $targetEnabled)
-                    $doneItems += [PSCustomObject]@{ Name = $label; Enabled = $targetEnabled; Undo = $undo; Undoable = (Test-WinForgeStartupUndoable -Undo $undo) }
-                    if ($targetEnabled) { $changedOn += $label } else { $changedOff += $label }
-                    Write-WinForgeStatus -Type Success -Message $(if ($targetEnabled) { (Get-WinForgeText '{0}: reativado.' "$label") } else { (Get-WinForgeText '{0}: desativado.' "$label") })
+                    if ($null -ne $after -and [bool]$after -eq $targetEnabled) {
+                        $changed++
+                        $undo = ConvertTo-WinForgeStartupUndoItem -Item $item -Enabled (-not $targetEnabled)
+                        $doneItems += [PSCustomObject]@{ Name = $label; Enabled = $targetEnabled; Undo = $undo; Undoable = (Test-WinForgeStartupUndoable -Undo $undo) }
+                        if ($targetEnabled) { $changedOn += $label } else { $changedOff += $label }
+                        Write-WinForgeStatus -Type Success -Message $(if ($targetEnabled) { (Get-WinForgeText '{0}: reativado.' "$label") } else { (Get-WinForgeText '{0}: desativado.' "$label") })
+                    }
+                    else {
+                        $problems += [PSCustomObject]@{ Name = $label; Detail = (Get-WinForgeText 'o Windows não manteve a mudança') }
+                        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText '{0}: o Windows não manteve a mudança.' "$label")
+                    }
                 }
-                else {
-                    $problems += [PSCustomObject]@{ Name = $label; Detail = (Get-WinForgeText 'o Windows não manteve a mudança') }
-                    Write-WinForgeStatus -Type Error -Message (Get-WinForgeText '{0}: o Windows não manteve a mudança.' "$label")
+                catch {
+                    $problems += [PSCustomObject]@{ Name = $label; Detail = $_.Exception.Message.TrimEnd('.') }
+                    Write-WinForgeStatus -Type Error -Message "${label}: $($_.Exception.Message.TrimEnd('.'))."
                 }
             }
-            catch {
-                $problems += [PSCustomObject]@{ Name = $label; Detail = $_.Exception.Message.TrimEnd('.') }
-                Write-WinForgeStatus -Type Error -Message "${label}: $($_.Exception.Message.TrimEnd('.'))."
+        }
+        finally {
+            # No finally: parar no meio (o Agendador pode levar até 60 segundos por tarefa) não deixa sem anotação, e sem o
+            # desfazer, o que já mudou. O que o Histórico de mudanças sabe desfazer vai numa linha com o desfazer; o
+            # resto (um item que o desfazer recusaria, como um aplicativo da Store fora das chaves conhecidas), numa linha só
+            # de registro: um desfazer que deixasse parte para trás diria que voltou tudo sem ter voltado.
+            if ($changed -gt 0) {
+                $undoable = @($doneItems | Where-Object { $_.Undoable })
+                $plain = @($doneItems | Where-Object { -not $_.Undoable })
+
+                if ($undoable.Count -gt 0) {
+                    [void](Add-WinForgeChange -Action (Get-WinForgeText 'Inicialização') -Text (Get-WinForgeStartupJournalText -Items $undoable) -Undo @{ Kind = "startup"; Items = @($undoable | ForEach-Object { $_.Undo }) })
+                }
+
+                if ($plain.Count -gt 0) {
+                    [void](Add-WinForgeChange -Action (Get-WinForgeText 'Inicialização') -Text (Get-WinForgeStartupJournalText -Items $plain))
+                }
             }
         }
 
@@ -1140,20 +1180,6 @@ function Set-WinForgeStartupItems {
         $mode = $(if ($sides.Count -gt 1) { "mixed" } elseif ($sides.Count -eq 1 -and $sides[0]) { "on" } else { "off" })
 
         if ($changed -gt 0) {
-            # O que o Histórico de mudanças sabe desfazer vai numa linha com o desfazer; o resto (um item que o desfazer
-            # recusaria, como um aplicativo da Store fora das chaves conhecidas), numa linha só de registro: um desfazer que
-            # deixasse parte para trás diria que voltou tudo sem ter voltado.
-            $undoable = @($doneItems | Where-Object { $_.Undoable })
-            $plain = @($doneItems | Where-Object { -not $_.Undoable })
-
-            if ($undoable.Count -gt 0) {
-                [void](Add-WinForgeChange -Action (Get-WinForgeText 'Inicialização') -Text (Get-WinForgeStartupJournalText -Items $undoable) -Undo @{ Kind = "startup"; Items = @($undoable | ForEach-Object { $_.Undo }) })
-            }
-
-            if ($plain.Count -gt 0) {
-                [void](Add-WinForgeChange -Action (Get-WinForgeText 'Inicialização') -Text (Get-WinForgeStartupJournalText -Items $plain))
-            }
-
             $when = (Get-WinForgeText 'Vale a partir da próxima vez que você entrar no Windows')
             Write-WinForgeStatus -Type Info -Message $(if ($undoable.Count -gt 0) { (Get-WinForgeText '{0}. Para desfazer, use Manutenção > Histórico de mudanças.' "$when") } else { "$when." })
         }

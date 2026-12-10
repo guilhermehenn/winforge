@@ -9,8 +9,8 @@
 
 # A lista dos recursos pelo DISM (Get-WinForgeFeatureStates), num runspace à parte e com prazo, como o SMB 1.0 da
 # Segurança: a consulta do DISM não tem prazo próprio, e com o serviço de componentes do Windows ocupado (instalando uma
-# atualização) ou com defeito ela deixava a tela parada, sem o Parar responder. O bloco fica numa variável para os testes
-# simularem o Windows; ele devolve "nome|estado" de cada recurso (texto: os objetos do DISM são de outro runspace).
+# atualização) ou com defeito ela deixaria a tela parada, sem o Parar responder. O bloco devolve "nome|estado" de cada
+# recurso (texto: os objetos do DISM são de outro runspace).
 $script:WinForgeFeatureRead = {
     foreach ($feature in @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)) {
         if ($null -ne $feature) { "$([string]$feature.FeatureName)|$([string]$feature.State)" }
@@ -215,7 +215,12 @@ function Set-WinForgeWindowsFeatures {
             }
 
             $detail = $(if ($read.TimedOut) { (Get-WinForgeText 'o Windows não respondeu em {0} segundos' "$($read.TimeoutSeconds)") } else { (Get-WinForgeText 'não foi possível ler os recursos do Windows') })
-            Exit-WinForgeAction -Result (New-WinForgeResult -Kind Failed -Detail $detail -Title $title)
+
+            # A faixa diz o que houve e o botão abre a tela de novo.
+            $unread = New-WinForgeResult -Kind Failed -Detail $detail -Title $title
+            Exit-WinForgeAction -Result (Set-WinForgeResultView -Result $unread -Headline (Get-WinForgeText 'Não foi possível ler os recursos do Windows') `
+                    -Note $(if ($read.TimedOut) { (Get-WinForgeText 'O Windows pode estar instalando uma atualização; tente de novo daqui a pouco.') } else { "" }) `
+                    -Next "software.features" -NextLabel (Get-WinForgeText 'Tentar de novo'))
             return
         }
 
@@ -410,8 +415,9 @@ function Set-WinForgeWindowsFeatures {
         }
     }
     catch {
-        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível alterar os recursos: {0}' "$($_.Exception.Message)")
-        $final = New-WinForgeResult -Kind Failed -Detail $_.Exception.Message -Title $title
+        # Um ponto só, o da frase, como nas outras telas.
+        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível alterar os recursos: {0}.' "$($_.Exception.Message.TrimEnd('.'))")
+        $final = New-WinForgeResult -Kind Failed -Detail $_.Exception.Message.TrimEnd('.') -Title $title
     }
 
     Exit-WinForgeAction -Result $final

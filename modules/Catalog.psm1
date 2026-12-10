@@ -250,7 +250,7 @@ function Get-WinForgeCatalog {
 # ---------------------------------------------------------------------------
 
 function Invoke-WinForgeCatalogDownload {
-    # O texto do catálogo publicado. Lança erro quando não há resposta; separado para os testes trocarem a rede.
+    # O texto do catálogo publicado. Lança erro quando não há resposta.
     param (
         [int]$TimeoutSeconds = 15
     )
@@ -388,7 +388,8 @@ function Update-WinForgeOnlineData {
             if ($update.Detail) { Write-WinForgeStatus -Type Info -Notice -Message (Get-WinForgeText 'Detalhe: {0}' "$($update.Detail)") }
             $problem = $update.Problem.Substring(0, 1).ToUpperInvariant() + $update.Problem.Substring(1)
             $final = Set-WinForgeResultView -Result (New-WinForgeResult -Kind Warning -Detail $update.Problem -Title $title) `
-                -Headline (Get-WinForgeText 'Dados não atualizados') -Note (Get-WinForgeText '{0}. O WinForge segue com os dados de {1}.' "$problem" "$dated")
+                -Headline (Get-WinForgeText 'Dados não atualizados') -Note (Get-WinForgeText '{0}. O WinForge segue com os dados de {1}.' "$problem" "$dated") `
+                -Next "app.catalog" -NextLabel (Get-WinForgeText 'Tentar de novo')
         }
         elseif ($update.Changed) {
             Write-WinForgeStatus -Type Success -Message (Get-WinForgeText 'Dados atualizados.')
@@ -408,9 +409,10 @@ function Update-WinForgeOnlineData {
         Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Só a lista é baixada: o WinForge não envia nenhum dado do PC.')
     }
     catch {
-        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível atualizar os dados: {0}' "$($_.Exception.Message)")
-        $final = Set-WinForgeResultView -Result (New-WinForgeResult -Kind Failed -Detail $_.Exception.Message -Title $title) `
-            -Headline (Get-WinForgeText 'Dados não atualizados') -Note (Format-WinForgeReasonNote -Text $_.Exception.Message)
+        $reason = ([string](ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message))).Trim().TrimEnd('.')
+        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível atualizar os dados: {0}.' "$reason")
+        $final = Set-WinForgeResultView -Result (New-WinForgeResult -Kind Failed -Detail $reason -Title $title) `
+            -Headline (Get-WinForgeText 'Dados não atualizados') -Note (Format-WinForgeReasonNote -Text $reason) -Next "app.catalog" -NextLabel (Get-WinForgeText 'Tentar de novo')
     }
 
     Exit-WinForgeAction -Result $final

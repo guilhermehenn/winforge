@@ -157,7 +157,8 @@ function Get-WinForgeDiskSummary {
         }
     }
     catch {
-        # Sem partições lidas: tipo e modelo ficam indisponíveis.
+        # Sem partições lidas: tipo e modelo ficam indisponíveis (o motivo no log detalhado).
+        Write-Verbose "Discos, as partições: $($_.Exception.Message)"
     }
 
     if ($diskNumberByLetter.Count -gt 0) {
@@ -169,12 +170,14 @@ function Get-WinForgeDiskSummary {
         }
         catch {
             # Idem: nunca empresta o disco físico de outra unidade.
+            Write-Verbose "Discos, os discos físicos: $($_.Exception.Message)"
         }
     }
 
     # A unidade do Windows segue a regra em gigabytes; as outras, a da porcentagem. Quem mostra a lista (a dica da Limpeza)
-    # usa a mesma marca, em vez de comparar a letra de novo.
-    $systemDrive = $(if ([string]::IsNullOrWhiteSpace($env:SystemDrive)) { "C:" } else { ([string]$env:SystemDrive).TrimEnd("\") })
+    # usa a mesma marca, em vez de comparar a letra de novo. A unidade é a que o próprio Windows informa
+    # (Get-WinForgeSystemDrive), e não a variável SystemDrive, que um programa da conta troca.
+    $systemDrive = Get-WinForgeSystemDrive
     $diskSummary = @()
 
     foreach ($logicalDisk in $logicalDisks) {
@@ -595,8 +598,9 @@ function Show-WinForgeSystemInfo {
         # nem a versão do núcleo (10.0.26100), que não diz nada a quem usa.
         $build = $(if ($os) { [int](Get-WinForgeJsonValue -Object $os -Name "BuildNumber" -Default 0) } else { 0 })
         $windowsName = $(if ($os) { Get-WinForgeWindowsName -Caption ([string](Get-WinForgeJsonValue -Object $os -Name "Caption" -Default "")) -Build $build } else { "" })
-        $computer = $(if ([string]::IsNullOrWhiteSpace($env:COMPUTERNAME)) { [Environment]::MachineName } else { $env:COMPUTERNAME })
-        $user = $(if ([string]::IsNullOrWhiteSpace($env:USERNAME)) { [Environment]::UserName } else { $env:USERNAME })
+        # O nome do PC e a conta como o Windows os conhece, e não pelas variáveis, que um programa da conta troca.
+        $computer = Get-WinForgeComputerName
+        $user = Get-WinForgeUserName
 
         Write-WinForgeSection -Title (Get-WinForgeText 'Sistema')
         Write-WinForgeKeyValue -Label (Get-WinForgeText 'Computador') -Value $computer
@@ -711,8 +715,7 @@ function Show-WinForgeSystemInfo {
         $lowDisks = @(Show-WinForgeDiskSummary -PassThru)
 
         # O que a tela mostra em amarelo vira a faixa, do mais urgente ao menos, com o botão do primeiro que tem onde
-        # resolver. Antes, a faixa era a última linha de aviso da tela (com o disco cheio e a placa sem driver, só o disco) e
-        # dizia "Concluído" com o Windows não ativado ou um reinício pendente.
+        # resolver.
         $attention = @()
 
         if ($lowDisks.Count -gt 0) {
@@ -1113,7 +1116,10 @@ function Test-WinForgeStartupTargetMissing {
     Se um item de inicialização abre um arquivo que com certeza não existe mais (num disco fixo): aí nada abre com o
     Windows, e o item não entra na lista (a Limpeza do registro remove as entradas Run quebradas). -Shortcut: Command é
     um atalho (.lnk), e o que conta é o destino dele. Na dúvida (sem caminho completo, rede, pendrive, atalho sem destino
-    como os da Store e os anunciados do Windows Installer), o arquivo conta como existente.
+    como os da Store e os anunciados do Windows Installer), o arquivo conta como existente. Também com as variáveis de
+    pastas do Windows levadas para outro lugar (Get-WinForgeRedirectedFolderVariables): o Windows já entrega o comando
+    com elas expandidas, e um item do próprio Windows (%windir%\System32\SecurityHealthSystray.exe) pareceria uma sobra
+    para tirar da chave Run de todos os usuários.
     #>
     param (
         [AllowEmptyString()][string]$Command,
@@ -1133,7 +1139,17 @@ function Test-WinForgeStartupTargetMissing {
         if ([string]::IsNullOrWhiteSpace($target)) { return $false }
 
         # -Wow64: um programa de 32 bits pode ter gravado o caminho de System32 que, para ele, é o SysWOW64.
-        return [bool](Test-WinForgeLocalPathMissing -Path $target -Wow64)
+        if (-not (Test-WinForgeLocalPathMissing -Path $target -Wow64)) { return $false }
+
+        # Só quando o arquivo parece faltar (os poucos casos), a conferência das variáveis: ela lê o registro.
+        $redirected = @(Get-WinForgeRedirectedFolderVariables)
+
+        if ($redirected.Count -gt 0) {
+            Write-Verbose "Inicialização, $($target): as variáveis $($redirected -join ', ') levam pastas do Windows para outro lugar; fica como existente."
+            return $false
+        }
+
+        return $true
     }
     catch {
         return $false
@@ -1289,6 +1305,7 @@ function Get-WinForgeStartupAppStates {
                     }
                     catch {
                         # Sem acesso a esta tarefa: fica de fora.
+                        Write-Verbose "Inicialização, a tarefa $taskId de ${family}: $($_.Exception.Message)"
                     }
                     finally {
                         if ($null -ne $taskKey) { $taskKey.Close() }
@@ -1297,6 +1314,7 @@ function Get-WinForgeStartupAppStates {
             }
             catch {
                 # Sem acesso a este pacote: fica de fora.
+                Write-Verbose "Inicialização, o pacote ${family}: $($_.Exception.Message)"
             }
             finally {
                 if ($null -ne $familyKey) { $familyKey.Close() }
@@ -1376,6 +1394,7 @@ function Get-WinForgeStartupPackagedApps {
                 }
                 catch {
                     # Sem o menu Iniciar, o nome do pacote.
+                    Write-Verbose "Inicialização, os nomes do menu Iniciar: $($_.Exception.Message)"
                 }
             }
 
@@ -2346,6 +2365,7 @@ function Get-WinForgeBatteryState {
         }
         catch {
             # Fica a média.
+            Write-Verbose "Bateria, a carga do conjunto: $($_.Exception.Message)"
         }
     }
 
@@ -2641,8 +2661,7 @@ $script:WinForgeEventLogTimeoutSec = 30
 
 
 function New-WinForgeEventLogReader {
-    # O leitor de um log do Windows (EventLogReader) com uma consulta XPath, do mais novo para o mais antigo. Separado
-    # para os testes simularem o Windows.
+    # O leitor de um log do Windows (EventLogReader) com uma consulta XPath, do mais novo para o mais antigo.
     param (
         [Parameter(Mandatory)][string]$LogName,
         [Parameter(Mandatory)][string]$XPath

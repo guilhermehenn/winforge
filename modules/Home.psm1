@@ -76,6 +76,11 @@ $script:WinForgeHealthSevereCap = 74
 # Bateria com esta carga ou menos, fora da tomada, fica em amarelo no cartão (não mexe na nota).
 $script:WinForgeLowBatteryPercent = 15
 
+# O que o histórico guarda para a Otimização rápida: o ProfileId da Rápida em Get-WinForgeMaintenanceLevels (no
+# Maintenance.psm1, que a leitura do Início não carrega); mudou um, mude o outro. Ela vai só para o histórico e não
+# conta como a manutenção do mês, mas o cartão da última manutenção diz que ela foi feita.
+$script:WinForgeHomeQuickProfileId = "optimize-quick"
+
 
 function Get-WinForgeHomeFactLabels {
     return $script:WinForgeHomeFactLabels
@@ -665,6 +670,30 @@ function Get-WinForgeLastCare {
 }
 
 
+function Get-WinForgeHomeLastQuick {
+    <#
+    Quando foi a Otimização rápida mais recente, ou $null: a primeira do histórico (que vem da mais recente para a mais
+    antiga) com a data que vale. Uma data mais de um dia no futuro não vale, como em Get-WinForgeLastCare. Sem leitura do
+    histórico, $null: o cartão fica como sem ela, e a nota não depende disso.
+    #>
+    param ([datetime]$Now = (Get-Date))
+
+    try {
+        foreach ($entry in @(Get-WinForgeMaintenanceHistory)) {
+            if ($null -eq $entry -or [string](Get-WinForgeJsonValue -Object $entry -Name "ProfileId" -Default "") -ne $script:WinForgeHomeQuickProfileId) { continue }
+
+            $at = Get-WinForgeJsonValue -Object $entry -Name "StartedAt" -Default $null
+            if ($at -is [datetime] -and $at -le $Now.AddDays(1)) { return $at }
+        }
+    }
+    catch {
+        Write-Verbose "Otimização rápida no histórico: $($_.Exception.Message)"
+    }
+
+    return $null
+}
+
+
 function Read-WinForgeHomeMaintenance {
     <#
     O cuidado com o PC: a última manutenção e o último Verificar o PC, contados por Get-WinForgeLastCare (a mesma conta
@@ -672,7 +701,10 @@ function Read-WinForgeHomeMaintenance {
     antiga deixou pendente), e a segunda linha do cartão diz isso. Sem nenhum dos dois em dia, o ponto de atenção leva ao
     Verificar o PC. Uma manutenção registrada com data no futuro (o relógio estava adiantado, ou foi atrasado depois) não
     vale como recente: o cartão diz isso, em vez de calar o lembrete até aquela data. A página Manutenção mostra o mesmo
-    cartão. -Now: a hora de agora (os testes fixam uma).
+    cartão. -Now: a hora de agora.
+    A Otimização rápida não é a manutenção do mês, e o lembrete continua; mas, feita depois dela (ou sem ela), a frase
+    inteira diz quando, e sem nenhuma manutenção o cartão diz "Só a rápida": o Histórico neste PC conta a rápida entre
+    as manutenções feitas, e o Início não pode desdizer a si mesmo.
     #>
     param ([datetime]$Now = (Get-Date))
 
@@ -685,7 +717,27 @@ function Read-WinForgeHomeMaintenance {
         # A segunda linha do cartão cabe pouco mais de 25 letras: "verificado há 45 minutos".
         $checkupNote = $(if ($care.CheckupFresh) { (Get-WinForgeText 'verificado {0}' "$(Format-WinForgeRelativeTime -When $care.CheckupAt -Now $Now)") } else { "" })
 
-        if ($null -eq $last) {
+        # A Otimização rápida depois da última manutenção que vale (ou sem nenhuma): vai para a frase inteira.
+        $quickAt = Get-WinForgeHomeLastQuick -Now $Now
+        $validAt = $(if ($null -eq $last -or $care.MaintenanceInFuture) { $null } else { $care.MaintenanceAt })
+        if ($null -ne $quickAt -and $null -ne $validAt -and $quickAt -le $validAt) { $quickAt = $null }
+        $quickWhen = $(if ($null -ne $quickAt) { Format-WinForgeRelativeTime -When $quickAt -Now $Now } else { "" })
+        $quickNote = $(if ($quickWhen) { " · $(Get-WinForgeText 'otimização rápida {0}' "$quickWhen")" } else { "" })
+
+        if ($null -eq $last -and $quickWhen) {
+            # Só a rápida: o cartão diz isso, e não "Ainda não executada", que desdiria o Histórico neste PC. O lembrete
+            # continua (ela não protege, não atualiza nem repara), a não ser que uma verificação recente o cubra.
+            $quickText = (Get-WinForgeText 'Só a otimização rápida, {0}' "$quickWhen")
+
+            if ($care.CheckupFresh) {
+                $fact = New-WinForgeHomeFact -Id "maintenance" -Text "$quickText · $checkupNote" -Value (Get-WinForgeText 'Só a rápida') -Detail $checkupNote -Level Muted
+            }
+            else {
+                $fact = New-WinForgeHomeFact -Id "maintenance" -Text $quickText -Value (Get-WinForgeText 'Só a rápida') -Detail (Get-WinForgeText 'o ideal é uma por mês') -Level Muted
+                $issues += New-WinForgeHealthIssue -Id "maintenance" -Text (Get-WinForgeText 'O PC ainda não foi verificado nem passou pela otimização recomendada') -Weight 5 -Target "maintenance.checkup" -ButtonText (Get-WinForgeText 'Verificar o PC')
+            }
+        }
+        elseif ($null -eq $last) {
             if ($care.CheckupFresh) {
                 $fact = New-WinForgeHomeFact -Id "maintenance" -Text (Get-WinForgeText 'Ainda não executada · {0}' "$checkupNote") -Value (Get-WinForgeText 'Ainda não executada') -Detail $checkupNote -Level Muted
             }
@@ -704,16 +756,16 @@ function Read-WinForgeHomeMaintenance {
                 $text = (Get-WinForgeText 'registrada em {0}, depois da data de hoje no relógio do Windows' "$date")
 
                 if ($care.CheckupFresh) {
-                    $fact = New-WinForgeHomeFact -Id "maintenance" -Text "$text · $checkupNote" -Value (Get-WinForgeText 'Data no futuro') -Detail $checkupNote -Level Normal
+                    $fact = New-WinForgeHomeFact -Id "maintenance" -Text "$text · $checkupNote$quickNote" -Value (Get-WinForgeText 'Data no futuro') -Detail $checkupNote -Level Normal
                 }
                 else {
-                    $fact = New-WinForgeHomeFact -Id "maintenance" -Text $text -Value (Get-WinForgeText 'Data no futuro') -Detail (Get-WinForgeText 'confira o relógio') -Level Warn
+                    $fact = New-WinForgeHomeFact -Id "maintenance" -Text "$text$quickNote" -Value (Get-WinForgeText 'Data no futuro') -Detail (Get-WinForgeText 'confira o relógio') -Level Warn
                     $issues += New-WinForgeHealthIssue -Id "maintenance" -Text (Get-WinForgeText 'A data da última manutenção não bate com o relógio do Windows') -Weight 8 -Target "maintenance.checkup" -ButtonText (Get-WinForgeText 'Verificar o PC')
                 }
             }
             elseif ($care.CheckupFresh) {
                 $when = Format-WinForgeRelativeTime -When $startedAt -Now $Now
-                $fact = New-WinForgeHomeFact -Id "maintenance" -Text "$when ($date) · $checkupNote" -Value $when -Detail $checkupNote -Level Normal
+                $fact = New-WinForgeHomeFact -Id "maintenance" -Text "$when ($date) · $checkupNote$quickNote" -Value $when -Detail $checkupNote -Level Normal
             }
             else {
                 $problems = @(@($last.Results) | Where-Object { $null -ne $_ -and $null -ne $_.PSObject.Properties["Kind"] -and [string]$_.Kind -in @("Warning", "Failed") }).Count
@@ -741,6 +793,7 @@ function Read-WinForgeHomeMaintenance {
 
                 $text = "$when ($date)"
                 if ($notes.Count -gt 0) { $text += " · $($notes -join ' · ')" }
+                $text += $quickNote
 
                 # A segunda linha do cartão é curta: o que pede atenção, se houver (a idade já está no valor, em amarelo);
                 # senão, a data. A frase inteira (Text) leva tudo.
@@ -1043,14 +1096,14 @@ function Get-WinForgeHomeStatus {
 
 function Get-WinForgeSetupChecklist {
     <#
-    A configuração inicial, no fim do Início: o atalho, o monitor na bandeja e a manutenção mensal, cada um com Done
-    (já feito), o item da navegação que o faz (NavId) e, quando o cartão roda algo diferente do item, Command. Visible:
-    o cartão aparece (algum passo falta e ele não foi fechado). Ele fecha de vez com "Agora não" ou quando os três ficam
-    feitos (a preferência SetupCardClosed): desligar o monitor depois não o traz de volta. Só leituras rápidas (arquivos e
-    registro), para o Início não esperar; com o cartão fechado de vez, nem essas: ele não volta, e os passos ficam como
-    não feitos (Done só vale com o cartão à vista).
-    ScheduleDone: a manutenção mensal desta pasta está agendada. Vem da leitura do Início (Read-WinForgeHomeSchedule), que
-    consulta o Agendador de Tarefas fora da thread da janela e com prazo: um Agendador travado não congela a janela. A
+    A configuração inicial, no fim do Início: o atalho, o monitor na bandeja e a manutenção agendada, cada um com
+    Done (já feito), o item da navegação que o faz (NavId) e, quando o cartão roda algo diferente do item, Command.
+    Visible: o cartão aparece (algum passo falta e ele não foi fechado). Ele fecha de vez com "Agora não" ou quando os
+    três ficam feitos (a preferência SetupCardClosed): desligar o monitor depois não o traz de volta. Só leituras rápidas
+    (arquivos e registro), para o Início não esperar; com o cartão fechado de vez, nem essas: ele não volta, e os passos
+    ficam como não feitos (Done só vale com o cartão à vista).
+    ScheduleDone: a tarefa da manutenção agendada roda esta pasta. Vem da leitura do Início (Read-WinForgeHomeSchedule),
+    que consulta o Agendador de Tarefas fora da thread da janela e com prazo: um Agendador travado não congela a janela. A
     tarefa conta quando roda o WinForge desta pasta (uma que abre outra pasta, a extraída do zip ou uma que já foi apagada,
     falharia sem ninguém ver).
     #>
@@ -1084,7 +1137,9 @@ function Get-WinForgeSetupChecklist {
         [PSCustomObject]@{ Id = "monitor"; Icon = "bell"; Done = $monitor; NavId = "app.monitor"; Command = "Set-WinForgeMonitor -Choose On"; Admin = $false
             Label = (Get-WinForgeText 'Monitor na bandeja'); Description = (Get-WinForgeText 'Avisa quando o disco enche, a proteção desliga ou o disco começa a falhar'); Button = (Get-WinForgeText 'Ligar') },
         [PSCustomObject]@{ Id = "schedule"; Icon = "calendar"; Done = $schedule; NavId = "maintenance.schedule"; Command = ""; Admin = $true
-            Label = (Get-WinForgeText 'Manutenção mensal'); Description = (Get-WinForgeText 'Uma vez por mês, apaga os temporários e salva um relatório'); Button = (Get-WinForgeText 'Agendar') }
+            # O nome do item que o botão abre: "mensal" se confundiria com a otimização recomendada, a "para todo mês",
+            # que é a única que conta como a última manutenção.
+            Label = (Get-WinForgeText 'Manutenção agendada'); Description = (Get-WinForgeText 'Uma vez por mês, apaga os temporários e salva um relatório'); Button = (Get-WinForgeText 'Agendar') }
     )
 
     $pending = @($steps | Where-Object { -not $_.Done }).Count

@@ -11,7 +11,7 @@
     Aberto pelo WinForge-Setup.cmd, na pasta extraída do zip: instala o WinForge em Arquivos de Programas, com o atalho no
     Menu Iniciar e a entrada em Aplicativos instalados (de onde ele se desinstala). Com o WinForge já instalado, atualiza
     a mesma pasta, guardando os arquivos anteriores para voltar ao que era se algo falhar. Aberto da pasta instalada,
-    oferece desinstalar.
+    oferece desinstalar. Tudo numa janela (modules\SetupWindow.psm1 e gui\SetupWindow.xaml); sem ela, no console.
 
 .PARAMETER Uninstall
     Desinstala o WinForge (é o que Configurações > Aplicativos roda).
@@ -19,7 +19,8 @@
 .PARAMETER Update
     Uso interno (Sobre o WinForge > Verificar nova versão): espera o WinForge fechar (-WaitProcessId, números separados
     por vírgula), troca os arquivos da pasta -Target pelos desta pasta e abre o WinForge de novo (-Reopen Gui ou
-    Console). Sem janela e sem perguntas; o resultado fica para o WinForge mostrar ao abrir.
+    Console). Sem perguntas: só uma janela pequena com o andamento, enquanto o WinForge está fechado; o resultado fica
+    para o WinForge mostrar ao abrir.
 
 .PARAMETER Target
     A pasta do WinForge. Ao instalar, o padrão é a pasta já instalada ou, sem ela, Arquivos de Programas\WinForge.
@@ -28,6 +29,10 @@
     Uso interno (Verificar nova versão, com o WinForge instalado aberto sem Administrador): rodado como Administrador a
     partir da pasta instalada, lê o zip -ZipPath, confere o -Sha256, extrai numa pasta que só o Administrador altera e
     abre o WinForge.Setup.ps1 da versão nova com -Update. -Version é a versão publicada, para a mensagem se algo falhar.
+
+.PARAMETER NoWindow
+    Sem a janela: instala, atualiza ou desinstala no console, com as perguntas de sim ou não. É também o caminho quando a
+    janela não abre (sem o WPF, por exemplo).
 #>
 [CmdletBinding()]
 param (
@@ -54,7 +59,9 @@ param (
 
     [string]$PackageRoot = "WinForge",
 
-    [string]$Version = ""
+    [string]$Version = "",
+
+    [switch]$NoWindow
 )
 
 $ErrorActionPreference = "Continue"
@@ -181,6 +188,29 @@ catch {
 
 Set-WinForgeConsoleEncoding
 
+# A janela do instalador (o grupo Setup de modules\Modules.psd1). Opcional: sem ela, o console.
+$script:WindowModules = $false
+
+if (-not $NoWindow) {
+    try {
+        foreach ($name in @($manifest.Setup)) {
+            $modulePath = Join-Path $moduleRoot "$name.psm1"
+
+            try {
+                Import-Module -Name $modulePath -Force -DisableNameChecking -Global -ErrorAction Stop
+            }
+            catch {
+                Import-Module -Name ([System.Management.Automation.WildcardPattern]::Escape($modulePath)) -Force -DisableNameChecking -Global -ErrorAction Stop
+            }
+        }
+
+        $script:WindowModules = (@($manifest.Setup).Count -gt 0)
+    }
+    catch {
+        Write-Verbose "Janela do instalador: $($_.Exception.Message)"
+    }
+}
+
 
 # --- Preparar a atualização (como Administrador, pelo WinForge.Setup.ps1 já instalado) -------------------
 if ($StageUpdate) {
@@ -243,12 +273,97 @@ if ($StageUpdate) {
 }
 
 
-# --- Atualização (sem janela) ----------------------------------------------------------------------------
+# --- A janela -------------------------------------------------------------------------------------------
+$script:Ui = $null
+
+function Get-WinForgeSetupWindowFile {
+    # O arquivo da janela (gui\SetupWindow.xaml) e o ícone (assets\WinForge.ico) desta pasta.
+    param ([ValidateSet("Xaml", "Icon")][string]$Kind = "Xaml")
+
+    if ($Kind -eq "Icon") { return (Join-Path (Join-Path $PSScriptRoot "assets") "WinForge.ico") }
+
+    return (Join-Path (Join-Path $PSScriptRoot "gui") "SetupWindow.xaml")
+}
+
+
+function Open-WinForgeSetupWindow {
+    <#
+    Abre a janela do instalador com a primeira tela e devolve se abriu. Screen: o bloco que monta a tela (as telas são
+    do módulo da janela, que pode não estar carregado). Sem a janela (-NoWindow, sem os módulos dela, sem o WPF), $false:
+    o instalador segue no console.
+    #>
+    param ([Parameter(Mandatory)][scriptblock]$Screen)
+
+    if (-not $script:WindowModules) { return $false }
+
+    $script:Ui = Start-WinForgeSetupWindow -XamlPath (Get-WinForgeSetupWindowFile -Kind Xaml) -IconPath (Get-WinForgeSetupWindowFile -Kind Icon) -Screen (& $Screen)
+    return ($null -ne $script:Ui)
+}
+
+
+function Close-WinForgeSetupUi {
+    if ($null -ne $script:Ui) {
+        Close-WinForgeSetupWindow -Session $script:Ui
+        $script:Ui = $null
+    }
+}
+
+
+function Get-WinForgeSetupArguments {
+    <#
+    A linha de comando para abrir este instalador de novo (como Administrador, a cópia que desinstala, ou no console
+    quando a janela não abriu). Hidden: o console fica escondido, porque a janela mostra tudo; sem a janela (-NoWindow, ou
+    sem os módulos dela), a nova execução já vai direto para o console.
+    #>
+    param (
+        [string]$Script = $PSCommandPath,
+        [switch]$Uninstall,
+        [string]$Root = "",
+        [switch]$FromTemp,
+        [switch]$Hidden
+    )
+
+    $arguments = "-NoProfile -ExecutionPolicy Bypass$(if ($Hidden) { ' -WindowStyle Hidden' }) -File $(ConvertTo-WinForgeCommandLineArgument -Value $Script)"
+    if ($Uninstall) { $arguments += " -Uninstall" }
+    if ($Root) { $arguments += " -Target $(ConvertTo-WinForgeCommandLineArgument -Value $Root)" }
+    if ($FromTemp) { $arguments += " -FromTemp" }
+    $arguments += " -Relaunched"
+    if (-not $Hidden) { $arguments += " -NoWindow" }
+
+    return $arguments
+}
+
+
+function Start-WinForgeSetupConsoleCopy {
+    # Esta execução foi aberta com o console escondido, para a janela, e a janela não abriu: o mesmo pedido, de novo, num
+    # console visível, com a mesma permissão desta (sem outro aviso do Windows).
+    param ([string]$Root = "")
+
+    Start-Process -FilePath (Get-WinForgePowerShellPath) -ArgumentList (Get-WinForgeSetupArguments -Uninstall:$Uninstall -Root $Root -FromTemp:$FromTemp) -WorkingDirectory $PSScriptRoot -ErrorAction Stop
+}
+
+
+# --- Atualização com um clique (sem perguntas) -----------------------------------------------------------
 if ($Update) {
     [void](Start-WinForgeLogging)
 
     $ids = @($WaitProcessId -split ',' | ForEach-Object { $number = 0; if ([int]::TryParse(([string]$_).Trim(), [ref]$number)) { $number } })
     $ok = $false
+
+    # Uma janela pequena com o andamento, enquanto o WinForge está fechado. Sem perguntas e sem esperar por ela: se não
+    # abrir, a troca segue igual.
+    $progress = $null
+
+    if ($script:WindowModules) {
+        try {
+            $progress = Start-WinForgeSetupWindow -XamlPath (Get-WinForgeSetupWindowFile -Kind Xaml) -IconPath (Get-WinForgeSetupWindowFile -Kind Icon) -WaitSeconds 0 -Compact `
+                -Screen (Get-WinForgeSetupUpdatingScreen -To (Get-WinForgePackageBuild -Root $PSScriptRoot))
+        }
+        catch {
+            Write-Verbose "Janela da atualização: $($_.Exception.Message)"
+            $progress = $null
+        }
+    }
 
     try {
         $ok = Install-WinForgeUpdatePackage -Source $PSScriptRoot -Target $Target -WaitProcessId $ids -Reopen $Reopen
@@ -257,11 +372,13 @@ if ($Update) {
         # A troca trata os próprios erros e sempre abre o WinForge de novo; um erro que chega aqui veio antes dela começar.
         # Sem isto, o WinForge que fechou para a atualização não voltava a abrir.
         Write-Verbose "Atualização: $($_.Exception.Message)"
+        if ($null -ne $progress) { Close-WinForgeSetupWindow -Session $progress }
         Stop-WinForgeLogging
         Invoke-WinForgeSetupUpdateFallback -Cause Error
         exit 1
     }
 
+    if ($null -ne $progress) { Close-WinForgeSetupWindow -Session $progress }
     Stop-WinForgeLogging
     exit $(if ($ok) { 0 } else { 1 })
 }
@@ -274,28 +391,56 @@ function Wait-WinForgeSetupKey {
 }
 
 if (-not (Test-WinForgeAdministrator)) {
-    $arguments = "-NoProfile -ExecutionPolicy Bypass -File $(ConvertTo-WinForgeCommandLineArgument -Value $PSCommandPath) -Relaunched"
-    if ($Uninstall) { $arguments += " -Uninstall" }
-    if ($Target) { $arguments += " -Target $(ConvertTo-WinForgeCommandLineArgument -Value $Target)" }
+    # O mesmo pedido, como Administrador (o aviso do Windows). Com a janela, o console da nova execução fica escondido.
+    $arguments = Get-WinForgeSetupArguments -Uninstall:$Uninstall -Root $Target -Hidden:$script:WindowModules
+    $refused = $(if ($Uninstall) { (Get-WinForgeText 'Desinstalar o WinForge pede a permissão de Administrador, e o pedido do Windows foi recusado.') } else { (Get-WinForgeText 'Instalar o WinForge pede a permissão de Administrador, e o pedido do Windows foi recusado.') })
 
-    $elevated = $false
+    $screen = {
+        $refusedScreen = Get-WinForgeSetupElevationScreen -Uninstall:$Uninstall -Build (Get-WinForgePackageBuild -Root $PSScriptRoot)
 
-    if (-not $Relaunched) {
-        try {
-            Start-Process -FilePath (Get-WinForgePowerShellPath) -ArgumentList $arguments -Verb RunAs -ErrorAction Stop
-            $elevated = $true
+        # Já aberto como Administrador e ainda sem ele: pedir de novo não adianta.
+        if ($Relaunched) {
+            $refusedScreen.Primary = $null
+            $refusedScreen.DefaultButton = "Close"
         }
-        catch {
-            $elevated = $false
-        }
+
+        $refusedScreen
     }
 
-    if ($elevated) { exit 0 }
+    while ($true) {
+        if (-not $Relaunched) {
+            try {
+                Start-Process -FilePath (Get-WinForgePowerShellPath) -ArgumentList $arguments -Verb RunAs -WindowStyle $(if ($script:WindowModules) { "Hidden" } else { "Normal" }) -ErrorAction Stop
+                Close-WinForgeSetupUi
+                exit 0
+            }
+            catch {
+                Write-Verbose "Administrador: $($_.Exception.Message)"
+            }
+        }
 
-    Write-Host ""
-    Write-WinForgeStatus -Type Error -Message $(if ($Uninstall) { (Get-WinForgeText 'Desinstalar o WinForge pede a permissão de Administrador, e o pedido do Windows foi recusado.') } else { (Get-WinForgeText 'Instalar o WinForge pede a permissão de Administrador, e o pedido do Windows foi recusado.') })
-    Wait-WinForgeSetupKey
-    exit 1
+        # Recusado: com a janela, dá para pedir de novo; no console, o aviso de sempre.
+        if ($null -ne $script:Ui) { Show-WinForgeSetupScreen -Session $script:Ui -Screen (& $screen) }
+        elseif (-not (Open-WinForgeSetupWindow -Screen $screen)) {
+            # Aberta escondida, para a janela: o aviso vai para um console visível (sem a janela, ninguém o veria).
+            if ($Relaunched -and -not $NoWindow) {
+                try { Start-WinForgeSetupConsoleCopy -Root $Target } catch { Write-Verbose "Console: $($_.Exception.Message)" }
+                exit 1
+            }
+
+            Write-Host ""
+            Write-WinForgeStatus -Type Error -Message $refused
+            Wait-WinForgeSetupKey
+            exit 1
+        }
+
+        $reply = Wait-WinForgeSetupAnswer -Session $script:Ui
+
+        if ($reply.Answer -ne "primary" -or $Relaunched) {
+            Close-WinForgeSetupUi
+            exit 1
+        }
+    }
 }
 
 [void](Start-WinForgeLogging)
@@ -305,21 +450,77 @@ try { $Host.UI.RawUI.WindowTitle = "WinForge" } catch { Write-Verbose "Título d
 
 function Wait-WinForgeSetupCopiesClosed {
     # Antes de mexer nos arquivos, a janela e o menu desta pasta precisam estar fechados (o monitor o Setup fecha sozinho).
-    param ([Parameter(Mandatory)][string]$Root)
+    # Com a janela do instalador, a tela espera e segue sozinha quando eles fecham; no console, pergunta se já fechou.
+    param (
+        [Parameter(Mandatory)][string]$Root,
+        [string]$Title = "",
+        [string]$Build = ""
+    )
+
+    $folder = $Root
+    $isClosed = { @(Get-WinForgeRunningCopies -Root $folder | Where-Object { $_.Kind -ne "Agent" }).Count -eq 0 }.GetNewClosure()
+
+    if (& $isClosed) { return $true }
+
+    if ($null -ne $script:Ui) {
+        Show-WinForgeSetupScreen -Session $script:Ui -Screen (Get-WinForgeSetupWaitScreen -Title $Title -Build $Build)
+        return ((Wait-WinForgeSetupAnswer -Session $script:Ui -Poll $isClosed -PollSeconds 1).Answer -eq "poll")
+    }
 
     while ($true) {
-        $open = @(Get-WinForgeRunningCopies -Root $Root | Where-Object { $_.Kind -ne "Agent" })
-        if ($open.Count -eq 0) { return $true }
-
         Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'O WinForge está aberto. Feche a janela (ou o menu) do WinForge para continuar.')
 
         if (-not (Confirm-WinForgeAction -Message (Get-WinForgeText 'Já fechou?') -DefaultKey S)) { return $false }
+        if (& $isClosed) { return $true }
     }
 }
 
 
-function Invoke-WinForgeSetupUninstall {
+function Get-WinForgeSetupDataFolder {
+    # A pasta de dados que a desinstalação apaga com -RemoveData (Uninstall-WinForge).
+    $data = "%LOCALAPPDATA%\WinForge"
+    try { $data = Join-Path (Get-WinForgeLocalAppDataPath) "WinForge" } catch { Write-Verbose "Pasta de dados: $($_.Exception.Message)" }
+    return $data
+}
+
+
+function Open-WinForgeInstalled {
+    # Abre o WinForge instalado. Pelo Explorador, ele abre na sessão da pessoa (e pede o Administrador ele mesmo), e não
+    # herda a elevação deste instalador, que pode ser de outra conta. O da pasta do Windows, pelo caminho completo: só o
+    # nome seria procurado também na pasta de trabalho deste processo elevado.
     param ([Parameter(Mandatory)][string]$Root)
+
+    try { Start-Process -FilePath (Join-Path (Get-WinForgeWindowsFolder) "explorer.exe") -ArgumentList "`"$(Join-Path $Root 'WinForge.cmd')`"" -ErrorAction Stop } catch { Open-WinForgeCopy -Root $Root -Kind Gui }
+}
+
+
+function Invoke-WinForgeSetupUninstall {
+    # Desinstala o WinForge da pasta Root: na janela (a pergunta já está nela) ou no console.
+    param ([Parameter(Mandatory)][string]$Root)
+
+    $build = $(if (Test-WinForgePackageFolder -Root $Root) { Get-WinForgePackageBuild -Root $Root } else { "" })
+    $data = Get-WinForgeSetupDataFolder
+
+    if ($null -ne $script:Ui) {
+        # A janela já mostra "nada para desinstalar" (Execução, abaixo).
+        if (-not (Test-WinForgePackageFolder -Root $Root)) {
+            [void](Wait-WinForgeSetupAnswer -Session $script:Ui)
+            return 1
+        }
+
+        $reply = Wait-WinForgeSetupAnswer -Session $script:Ui
+        if ($reply.Answer -ne "primary") { return 0 }
+
+        $removeData = [bool]$reply.Options["RemoveData"]
+        if (-not (Wait-WinForgeSetupCopiesClosed -Root $Root -Title (Get-WinForgeText 'Desinstalar o WinForge') -Build $build)) { return 0 }
+
+        Show-WinForgeSetupScreen -Session $script:Ui -Screen (Get-WinForgeSetupUninstallingScreen -Build $build)
+        $outcome = Uninstall-WinForge -Root $Root -RemoveData:$removeData
+
+        Show-WinForgeSetupScreen -Session $script:Ui -Screen (Get-WinForgeSetupUninstallResultScreen -Outcome $outcome -Build $build)
+        [void](Wait-WinForgeSetupAnswer -Session $script:Ui)
+        return $(if ($outcome.Ok) { 0 } else { 1 })
+    }
 
     Show-WinForgeHeader (Get-WinForgeText 'Desinstalar o WinForge')
 
@@ -329,7 +530,7 @@ function Invoke-WinForgeSetupUninstall {
     }
 
     Write-WinForgeKeyValue -Label (Get-WinForgeText 'Pasta') -Value $Root
-    Write-WinForgeKeyValue -Label (Get-WinForgeText 'Versão') -Value "$(Get-WinForgePackageBuild -Root $Root)"
+    Write-WinForgeKeyValue -Label (Get-WinForgeText 'Versão') -Value "$build"
     Write-Host ""
     Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Os ajustes do Windows que o WinForge aplicou continuam. Para voltar ao que era antes, use Ajustes do Windows > Desfazer ajustes do WinForge antes de desinstalar.')
     Write-Host ""
@@ -338,10 +539,6 @@ function Invoke-WinForgeSetupUninstall {
         Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Nada foi desinstalado.')
         return 0
     }
-
-    # A mesma pasta que a desinstalação apaga (Uninstall-WinForge).
-    $data = "%LOCALAPPDATA%\WinForge"
-    try { $data = Join-Path (Get-WinForgeLocalAppDataPath) "WinForge" } catch { Write-Verbose "Pasta de dados: $($_.Exception.Message)" }
 
     $removeData = Confirm-WinForgeAction -Message (Get-WinForgeText 'Apagar também os dados do WinForge (históricos, relatórios, logs e backups em {0})?' "$data") -DefaultKey N
 
@@ -370,22 +567,61 @@ function Invoke-WinForgeSetupUninstall {
 
 
 function Invoke-WinForgeSetupInstall {
-    param ([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Root)
-
-    Show-WinForgeHeader (Get-WinForgeText 'Instalar o WinForge')
+    <#
+    Instala ou atualiza o WinForge da pasta Source em Root: na janela (a pergunta já está nela) ou no console. Devolve o
+    código de saída; -1 quando o WinForge foi aberto no fim (o instalador fecha sem esperar).
+    #>
+    param (
+        [Parameter(Mandatory)][string]$Source,
+        [Parameter(Mandatory)][string]$Root
+    )
 
     $build = Get-WinForgePackageBuild -Root $Source
     $current = $(if (Test-WinForgePackageFolder -Root $Root) { Get-WinForgePackageBuild -Root $Root } else { "" })
+    $mode = Get-WinForgeSetupInstallMode -Build $build -Current $current
+    $offerDesktop = (-not $current) -and @(Get-WinForgeCommonShortcutPaths | Where-Object { $_.Id -eq "Desktop" -and -not (Test-Path -LiteralPath $_.Path -PathType Leaf) }).Count -gt 0
+
+    if ($null -ne $script:Ui) {
+        $reply = Wait-WinForgeSetupAnswer -Session $script:Ui
+        if ($reply.Answer -ne "primary") { return 0 }
+
+        $desktop = $offerDesktop -and [bool]$reply.Options["Desktop"]
+        $title = [string](Get-WinForgeSetupConfirmScreen -Mode $mode -Build $build -Current $current -Root $Root).Title
+
+        if (-not (Wait-WinForgeSetupCopiesClosed -Root $Root -Title $title -Build $build)) { return 0 }
+
+        Show-WinForgeSetupScreen -Session $script:Ui -Screen (Get-WinForgeSetupProgressScreen -Mode $mode -Build $build -Steps (Get-WinForgeSetupInstallSteps -Done 0))
+
+        $ui = $script:Ui
+        $onStep = {
+            param ([int]$Index, [hashtable]$Warnings, [hashtable]$Notes)
+            Show-WinForgeSetupScreen -Session $ui -Screen (Get-WinForgeSetupProgressScreen -Mode $mode -Build $build -Steps (Get-WinForgeSetupInstallSteps -Done $Index -Problems $Warnings -Notes $Notes))
+        }.GetNewClosure()
+
+        $outcome = Install-WinForgePackage -Source $Source -Root $Root -Build $build -Current $current -DesktopShortcut:$desktop -OnStep $onStep
+        $steps = $(if ($outcome.Ok) { Get-WinForgeSetupInstallSteps -Done 4 -Problems $outcome.Warnings -Notes $outcome.Notes } else { Get-WinForgeSetupInstallSteps -Done $outcome.Failed -Failed $outcome.Failed })
+
+        Show-WinForgeSetupScreen -Session $script:Ui -Screen (Get-WinForgeSetupInstallResultScreen -Mode $mode -Outcome $outcome -Build $build -Current $current -Root $Root -Source $Source -Steps $steps)
+        $reply = Wait-WinForgeSetupAnswer -Session $script:Ui
+
+        if (-not $outcome.Ok) { return 1 }
+
+        if ($reply.Answer -eq "primary" -and [bool]$reply.Options["OpenNow"]) {
+            Open-WinForgeInstalled -Root $Root
+            return -1
+        }
+
+        return 0
+    }
+
+    Show-WinForgeHeader (Get-WinForgeText 'Instalar o WinForge')
 
     Write-WinForgeKeyValue -Label (Get-WinForgeText 'Versão') -Value "$build"
     Write-WinForgeKeyValue -Label (Get-WinForgeText 'Pasta') -Value $Root
     if ($current) { Write-WinForgeKeyValue -Label (Get-WinForgeText 'Instalada agora') -Value "$current" }
     Write-Host ""
 
-    $newVersion = ConvertTo-WinForgeVersion -Text $build
-    $oldVersion = ConvertTo-WinForgeVersion -Text $current
-
-    if ($null -ne $newVersion -and $null -ne $oldVersion -and $oldVersion -gt $newVersion) {
+    if ($mode -eq "Downgrade") {
         Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'A pasta já tem uma versão mais nova ({0}).' "$current")
         $go = Confirm-WinForgeAction -Message (Get-WinForgeText 'Instalar a versão {0} por cima mesmo assim?' "$build") -DefaultKey N
     }
@@ -401,108 +637,23 @@ function Invoke-WinForgeSetupInstall {
         return 0
     }
 
+    $desktop = $offerDesktop -and (Confirm-WinForgeAction -Message (Get-WinForgeText 'Criar também um atalho na Área de Trabalho?') -DefaultKey S)
+
     if (-not (Wait-WinForgeSetupCopiesClosed -Root $Root)) {
         Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Nada foi instalado.')
         return 0
     }
 
     Write-WinForgeStatus -Type Running -Message (Get-WinForgeText 'Copiando os arquivos...')
-
-    $agentWasOpen = (@(Get-WinForgeRunningCopies -Root $Root | Where-Object { $_.Kind -eq "Agent" }).Count -gt 0)
-    if ($agentWasOpen) { [void](Stop-WinForgeAgent) }
-
-    $outcome = Install-WinForgeFiles -Source $Source -Target $Root -BackupFolder (Join-Path (Get-WinForgeUpdateFolder) "anterior")
+    $outcome = Install-WinForgePackage -Source $Source -Root $Root -Build $build -Current $current -DesktopShortcut:$desktop
 
     if (-not $outcome.Ok) {
-        if ($outcome.RollbackFailed) {
-            Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível instalar ({0}), e alguns arquivos não voltaram sozinhos. A cópia dos arquivos anteriores está em {1}.' "$($outcome.Error)" "$($outcome.BackupFolder)")
-        }
-        elseif ($current) {
-            Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível instalar ({0}). Nada mudou: o WinForge continua na versão {1}.' "$($outcome.Error)" "$current")
-        }
-        else {
-            Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível instalar: {0}.' "$($outcome.Error)")
-        }
-
-        if ($agentWasOpen) { try { [void](Start-WinForgeAgent -Root $Root) } catch { Write-Verbose "Monitor: $($_.Exception.Message)" } }
+        Write-WinForgeStatus -Type Error -Message ([string]$outcome.ErrorText)
         return 1
     }
 
-    try {
-        Register-WinForgeInstall -Root $Root -Build $build
-    }
-    catch {
-        Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'O WinForge não entrou em Aplicativos instalados: {0}' "$(([string]$_.Exception.Message).TrimEnd('.'))")
-    }
-
-    # O atalho do Menu Iniciar sempre; o da Área de Trabalho na primeira instalação, se a pessoa quiser (numa
-    # atualização, o que já existe é regravado, para continuar abrindo esta pasta).
-    foreach ($place in @(Get-WinForgeCommonShortcutPaths)) {
-        $exists = Test-Path -LiteralPath $place.Path -PathType Leaf
-
-        if ($place.Id -eq "Desktop" -and -not $exists) {
-            if ($current) { continue }
-            if (-not (Confirm-WinForgeAction -Message (Get-WinForgeText 'Criar também um atalho na Área de Trabalho?') -DefaultKey S)) { continue }
-        }
-
-        try {
-            Save-WinForgeInstallShortcut -Path $place.Path -Root $Root
-        }
-        catch {
-            Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Não foi possível criar o atalho {0}: {1}' "$(if ($place.Id -eq 'Desktop') { (Get-WinForgeText 'na Área de Trabalho') } else { (Get-WinForgeText 'no Menu Iniciar') })" "$(([string]$_.Exception.Message).TrimEnd('.'))")
-        }
-    }
-
-    # Os atalhos desta conta que abriam a pasta extraída passam a abrir a instalada; onde o instalador já pôs o atalho para
-    # todos os usuários, o desta conta sai (ficaria repetido no Menu Iniciar ou na Área de Trabalho).
-    foreach ($place in @(Get-WinForgeShortcutLocation)) {
-        if (Test-WinForgeShortcutOpens -Path $place.Path -Root $Source) {
-            try {
-                if (Test-WinForgeInstallerShortcut -Id $place.Id -Root $Root) { Remove-Item -LiteralPath $place.Path -Force -ErrorAction Stop }
-                else { Save-WinForgeInstallShortcut -Path $place.Path -Root $Root }
-            }
-            catch {
-                Write-Verbose "Atalho: $($_.Exception.Message)"
-            }
-        }
-    }
-
-    # O monitor e a manutenção mensal que abriam outra pasta do WinForge (a extraída do zip) passam a abrir a instalada:
-    # as atualizações trocam só ela, e a outra pasta pode ser apagada. Com a conta de outro Administrador, o monitor é o
-    # da conta de quem usa o PC (a entrada dele não está aqui) e fica como está.
-    if (-not (Test-WinForgeUserContextMismatch)) {
-        try {
-            if (Move-WinForgeAgentEntry -Root $Root) {
-                Write-WinForgeStatus -Type Success -Message (Get-WinForgeText 'O monitor na bandeja passa a abrir da pasta instalada.')
-                $agentScript = Get-WinForgeAgentScriptPath -Root $Root
-
-                if (@(Get-WinForgeAgentProcesses | Where-Object { ([string]$_.CommandLine).IndexOf($agentScript, [StringComparison]::OrdinalIgnoreCase) -lt 0 }).Count -gt 0) {
-                    [void](Stop-WinForgeAgent)
-                    $agentWasOpen = $true
-                }
-            }
-        }
-        catch {
-            Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'O monitor na bandeja continua abrindo da pasta antiga ({0}); para trocar, use Sobre o WinForge > Monitor na bandeja.' "$(([string]$_.Exception.Message).TrimEnd('.'))")
-        }
-    }
-
-    try {
-        $schedule = Get-WinForgeScheduleStatus
-        $console = Join-Path $Root "WinForge.Console.ps1"
-
-        if ($schedule.Installed -and $schedule.Enabled -and -not $schedule.OtherUser -and $schedule.ScriptPath -and
-            (Split-Path -Leaf $schedule.ScriptPath) -ieq "WinForge.Console.ps1" -and -not (Test-WinForgeSchedulePathSame -Path $schedule.ScriptPath -Other $console)) {
-            $day = $(if ($null -ne $schedule.Day -and [int]$schedule.Day -ge 1 -and [int]$schedule.Day -le 28) { [int]$schedule.Day } else { 1 })
-            Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'A manutenção mensal rodava o WinForge de outra pasta; ela passa a rodar o da pasta instalada.')
-            [void](Register-WinForgeScheduledMaintenance -Day $day -Root $Root)
-        }
-    }
-    catch {
-        Write-Verbose "Manutenção mensal: $($_.Exception.Message)"
-    }
-
-    if ($agentWasOpen) { try { [void](Start-WinForgeAgent -Root $Root) } catch { Write-Verbose "Monitor: $($_.Exception.Message)" } }
+    foreach ($index in @($outcome.Notes.Keys | Sort-Object)) { foreach ($line in ([string]$outcome.Notes[$index] -split "`n")) { Write-WinForgeStatus -Type Success -Message $line } }
+    foreach ($index in @($outcome.Warnings.Keys | Sort-Object)) { foreach ($line in ([string]$outcome.Warnings[$index] -split "`n")) { Write-WinForgeStatus -Type Warning -Message $line } }
 
     Write-Host ""
     Write-WinForgeStatus -Type Success -Message $(if ($current) { (Get-WinForgeText 'WinForge atualizado para a versão {0}.' "$build") } else { (Get-WinForgeText 'WinForge instalado em {0}.' "$Root") })
@@ -515,10 +666,7 @@ function Invoke-WinForgeSetupInstall {
     Write-Host ""
 
     if (Confirm-WinForgeAction -Message (Get-WinForgeText 'Abrir o WinForge agora?') -DefaultKey S) {
-        # Pelo Explorador, o WinForge abre na sessão da pessoa (e pede o Administrador ele mesmo), e não herda a elevação
-        # deste instalador, que pode ser de outra conta. O da pasta do Windows, pelo caminho completo: só o nome seria
-        # procurado também na pasta de trabalho deste processo elevado.
-        try { Start-Process -FilePath (Join-Path (Get-WinForgeWindowsFolder) "explorer.exe") -ArgumentList "`"$(Join-Path $Root 'WinForge.cmd')`"" -ErrorAction Stop } catch { Open-WinForgeCopy -Root $Root -Kind Gui }
+        Open-WinForgeInstalled -Root $Root
         return -1
     }
 
@@ -529,6 +677,9 @@ function Invoke-WinForgeSetupInstall {
 # --- Execução ------------------------------------------------------------------------------------------
 $exitCode = 0
 $source = Get-WinForgeFullPath -Path $PSScriptRoot
+
+# Aberta escondida (para a janela), esta execução passa para o console se a janela não abrir.
+$hiddenRun = ($Relaunched -and -not $NoWindow)
 
 try {
     $registration = Get-WinForgeInstallRegistration
@@ -544,8 +695,18 @@ try {
 
             foreach ($relative in @(Get-WinForgePackageFiles -Root $source)) { Copy-WinForgeFile -From (Join-Path $source $relative) -To (Join-Path $temp $relative) }
 
-            $arguments = "-NoProfile -ExecutionPolicy Bypass -File $(ConvertTo-WinForgeCommandLineArgument -Value (Join-Path $temp 'WinForge.Setup.ps1')) -Uninstall -Target $(ConvertTo-WinForgeCommandLineArgument -Value $root) -FromTemp -Relaunched"
-            Start-Process -FilePath (Get-WinForgePowerShellPath) -ArgumentList $arguments -WorkingDirectory $temp -ErrorAction Stop
+            $arguments = Get-WinForgeSetupArguments -Script (Join-Path $temp 'WinForge.Setup.ps1') -Uninstall -Root $root -FromTemp -Hidden:$script:WindowModules
+            Start-Process -FilePath (Get-WinForgePowerShellPath) -ArgumentList $arguments -WorkingDirectory $temp -WindowStyle $(if ($script:WindowModules) { "Hidden" } else { "Normal" }) -ErrorAction Stop
+            Stop-WinForgeLogging
+            exit 0
+        }
+
+        $present = Test-WinForgePackageFolder -Root $root
+        $build = $(if ($present) { Get-WinForgePackageBuild -Root $root } else { "" })
+        $screen = $(if ($present) { { Get-WinForgeSetupUninstallScreen -Root $root -Build $build -DataFolder (Get-WinForgeSetupDataFolder) } } else { { Get-WinForgeSetupNotInstalledScreen -Root $root } })
+
+        if (-not (Open-WinForgeSetupWindow -Screen $screen) -and $hiddenRun) {
+            Start-WinForgeSetupConsoleCopy -Root $root
             Stop-WinForgeLogging
             exit 0
         }
@@ -554,38 +715,73 @@ try {
     }
     else {
         $root = $(if ($Target) { Get-WinForgeFullPath -Path $Target } elseif ($null -ne $registration -and (Test-WinForgePackageFolder -Root $registration.Location)) { $registration.Location } else { Join-Path (Get-WinForgeProgramFilesFolders).Native "WinForge" })
+        $build = Get-WinForgePackageBuild -Root $source
 
         if (Test-WinForgeSamePath -Path $source -Other $root) {
             # Aberto da pasta instalada: não há o que copiar; a única coisa a fazer daqui é desinstalar.
-            Show-WinForgeHeader "WinForge"
-            Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'O WinForge já está instalado nesta pasta. Para atualizar, use Sobre o WinForge > Verificar nova versão.')
-            Write-Host ""
+            $uninstallHere = $false
 
-            if (Confirm-WinForgeAction -Message (Get-WinForgeText 'Desinstalar o WinForge?') -DefaultKey N) {
-                $arguments = "-NoProfile -ExecutionPolicy Bypass -File $(ConvertTo-WinForgeCommandLineArgument -Value $PSCommandPath) -Uninstall -Relaunched"
-                Start-Process -FilePath (Get-WinForgePowerShellPath) -ArgumentList $arguments -ErrorAction Stop
+            if (Open-WinForgeSetupWindow -Screen { Get-WinForgeSetupInstalledHereScreen -Root $root -Build $build }) {
+                $uninstallHere = ((Wait-WinForgeSetupAnswer -Session $script:Ui).Answer -eq "primary")
+            }
+            elseif ($hiddenRun) {
+                Start-WinForgeSetupConsoleCopy -Root $Target
+                Stop-WinForgeLogging
+                exit 0
+            }
+            else {
+                Show-WinForgeHeader "WinForge"
+                Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'O WinForge já está instalado nesta pasta. Para atualizar, use Sobre o WinForge > Verificar nova versão.')
+                Write-Host ""
+                $uninstallHere = Confirm-WinForgeAction -Message (Get-WinForgeText 'Desinstalar o WinForge?') -DefaultKey N
+            }
+
+            if ($uninstallHere) {
+                Start-Process -FilePath (Get-WinForgePowerShellPath) -ArgumentList (Get-WinForgeSetupArguments -Uninstall -Hidden:($null -ne $script:Ui)) -WindowStyle $(if ($null -ne $script:Ui) { "Hidden" } else { "Normal" }) -ErrorAction Stop
+                Close-WinForgeSetupUi
                 Stop-WinForgeLogging
                 exit 0
             }
         }
         else {
+            $current = $(if (Test-WinForgePackageFolder -Root $root) { Get-WinForgePackageBuild -Root $root } else { "" })
+            $mode = Get-WinForgeSetupInstallMode -Build $build -Current $current
+            $offerDesktop = (-not $current) -and @(Get-WinForgeCommonShortcutPaths | Where-Object { $_.Id -eq "Desktop" -and -not (Test-Path -LiteralPath $_.Path -PathType Leaf) }).Count -gt 0
+
+            if (-not (Open-WinForgeSetupWindow -Screen { Get-WinForgeSetupConfirmScreen -Mode $mode -Build $build -Current $current -Root $root -OfferDesktop $offerDesktop }) -and $hiddenRun) {
+                Start-WinForgeSetupConsoleCopy -Root $Target
+                Stop-WinForgeLogging
+                exit 0
+            }
+
             $exitCode = Invoke-WinForgeSetupInstall -Source $source -Root $root
         }
     }
 }
 catch {
     $exitCode = 1
-    Write-Host ""
-    Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'O instalador encontrou um erro: {0}' "$(ConvertTo-WinForgeReadableError -Text $_.Exception.Message)")
+    $message = Get-WinForgeText 'O instalador encontrou um erro: {0}' "$(ConvertTo-WinForgeReadableError -Text $_.Exception.Message)"
+
+    if ($null -ne $script:Ui -and (Test-WinForgeSetupWindowOpen -Session $script:Ui)) {
+        Show-WinForgeSetupScreen -Session $script:Ui -Screen (Get-WinForgeSetupErrorScreen -Text (ConvertTo-WinForgeReadableError -Text $_.Exception.Message))
+        [void](Wait-WinForgeSetupAnswer -Session $script:Ui)
+    }
+    else {
+        Write-Host ""
+        Write-WinForgeStatus -Type Error -Message $message
+    }
 }
 
+$windowed = ($null -ne $script:Ui)
+Close-WinForgeSetupUi
 Stop-WinForgeLogging
 
 # A cópia que desinstalou (C:\Windows\Temp\WinForge-uninstall-...) sai depois que esta janela fechar, com a tecla ou
 # no X. Só ela: Start-WinForgeUninstallCopyCleanup confere a pasta antes.
 if ($FromTemp) { [void](Start-WinForgeUninstallCopyCleanup -Path $source) }
 
-# -1: o WinForge foi aberto; a janela do instalador fecha sem esperar.
-if ($exitCode -ne -1) { Wait-WinForgeSetupKey }
+# -1: o WinForge foi aberto (ou o instalador fechou pela pergunta); a janela do instalador fecha sem esperar. Com a janela,
+# o botão dela já fechou tudo.
+if ($exitCode -ne -1 -and -not $windowed) { Wait-WinForgeSetupKey }
 
 exit $(if ($exitCode -eq -1) { 0 } else { $exitCode })

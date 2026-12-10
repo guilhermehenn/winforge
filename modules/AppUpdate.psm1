@@ -445,7 +445,7 @@ function Save-WinForgeRelease {
         $result.Expected = Get-WinForgeExpectedHash -Release $Release
     }
     catch {
-        $result.Error = $_.Exception.Message
+        $result.Error = ([string](ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message))).Trim().TrimEnd('.')
         return $result
     }
 
@@ -536,7 +536,7 @@ function Save-WinForgeRelease {
     catch {
         $friendly = ConvertTo-WinForgeWebErrorText -Exception $_.Exception
         $result.Integrity = "Failed"
-        $result.Error = $(if ($friendly) { $friendly } else { $_.Exception.Message })
+        $result.Error = $(if ($friendly) { $friendly } else { ([string](ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message))).Trim().TrimEnd('.') })
     }
     finally {
         # Também quando a ação é interrompida (Parar), em que o catch não roda.
@@ -695,7 +695,7 @@ function Invoke-WinForgeSelfUpdate {
     # Com outra janela ou outro menu desta pasta aberto, o instalador recusaria a troca só depois de fechar este: o que
     # fechar fica dito agora, sem o fecha e abre à toa.
     $others = @()
-    try { $others = @(Get-WinForgeRunningCopies -Root (Get-WinForgeAppRoot) | Where-Object { $_.Kind -ne "Agent" }) } catch { $others = @() }
+    try { $others = @(Get-WinForgeRunningCopies -Root (Get-WinForgeAppRoot) | Where-Object { $_.Kind -ne "Agent" }) } catch { Write-Verbose "Outras janelas do WinForge: $($_.Exception.Message)"; $others = @() }
 
     if ($others.Count -gt 0) {
         $answer.Reason = (Get-WinForgeText 'outra janela do WinForge continua aberta')
@@ -713,7 +713,8 @@ function Invoke-WinForgeSelfUpdate {
         [void](Start-WinForgeUpdateInstall -ZipPath $Saved.Path -Sha256 ([string]$Saved.Expected) -Version $Published -PackageRoot ([string]$Package.Root) -Reopen $(if (Test-WinForgeGuiMode) { "Gui" } else { "Console" }))
     }
     catch {
-        $answer.Reason = ([string]$_.Exception.Message).TrimEnd('.')
+        # Legível antes de entrar no meio da frase: o embrulho do .NET só é tirado no fim de um texto.
+        $answer.Reason = ([string](ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message))).Trim().TrimEnd('.')
         Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Não foi possível instalar sozinho: {0}. A instalação à mão continua valendo.' "$($answer.Reason)")
         return $answer
     }
@@ -749,13 +750,13 @@ function Invoke-WinForgeUpdateFlow {
 
         if ($check.Known) {
             Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Não foi possível consultar o GitHub agora: {0}.' "$($check.Error)")
-            return (Set-WinForgeResultView -Result (New-WinForgeResult -Kind Warning -Detail $check.Error -Title $Title) -Headline $unreachable -Note (Format-WinForgeReasonNote -Text $check.Error))
+            return (Set-WinForgeResultView -Result (New-WinForgeResult -Kind Warning -Detail $check.Error -Title $Title) -Headline $unreachable -Note (Format-WinForgeReasonNote -Text $check.Error) -Next "app.update" -NextLabel (Get-WinForgeText 'Tentar de novo'))
         }
 
         Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Não foi possível consultar o GitHub agora; tente de novo mais tarde.')
         Write-WinForgeStatus -Type Info -Notice -Message (Get-WinForgeText 'Detalhe: {0}' "$($check.Error)")
         return (Set-WinForgeResultView -Result (New-WinForgeResult -Kind Warning -Detail (Get-WinForgeText 'não foi possível consultar o GitHub agora; tente de novo mais tarde') -Title $Title) `
-                -Headline $unreachable -Note (Get-WinForgeText 'Tente de novo mais tarde.'))
+                -Headline $unreachable -Note (Get-WinForgeText 'Tente de novo mais tarde.') -Next "app.update" -NextLabel (Get-WinForgeText 'Tentar de novo'))
     }
 
     $release = $check.Release
@@ -836,12 +837,12 @@ function Invoke-WinForgeUpdateFlow {
     if ($saved.Integrity -eq "Mismatch") {
         $why = (Get-WinForgeText 'O arquivo baixado chegou diferente do publicado (corrompido no caminho ou alterado) e foi apagado. Tente de novo; se repetir, baixe pela página do projeto: {0}' "$pageUrl")
         Write-WinForgeStatus -Type Error -Message $why
-        return (Set-WinForgeResultView -Result (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'o arquivo baixado não confere com o publicado e foi apagado') -Title $Title) -Headline $notDownloaded -Note $why)
+        return (Set-WinForgeResultView -Result (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'o arquivo baixado não confere com o publicado e foi apagado') -Title $Title) -Headline $notDownloaded -Note $why -Next "app.update" -NextLabel (Get-WinForgeText 'Tentar de novo'))
     }
 
     if ($saved.Integrity -ne "Verified") {
         Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível baixar: {0}.' "$($saved.Error)")
-        return (Set-WinForgeResultView -Result (New-WinForgeResult -Kind Failed -Detail $saved.Error -Title $Title) -Headline $notDownloaded -Note (Format-WinForgeReasonNote -Text $saved.Error))
+        return (Set-WinForgeResultView -Result (New-WinForgeResult -Kind Failed -Detail $saved.Error -Title $Title) -Headline $notDownloaded -Note (Format-WinForgeReasonNote -Text $saved.Error) -Next "app.update" -NextLabel (Get-WinForgeText 'Tentar de novo'))
     }
 
     $package = Get-WinForgeReleasePackageInfo -Path $saved.Path
@@ -898,9 +899,10 @@ function Invoke-WinForgeUpdateCheck {
         $final = Invoke-WinForgeUpdateFlow -Title $title
     }
     catch {
-        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível verificar a versão: {0}' "$($_.Exception.Message)")
-        $final = Set-WinForgeResultView -Result (New-WinForgeResult -Kind Failed -Detail $_.Exception.Message -Title $title) `
-            -Headline (Get-WinForgeText 'Não foi possível verificar a versão') -Note (Format-WinForgeReasonNote -Text $_.Exception.Message)
+        $reason = ([string](ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message))).Trim().TrimEnd('.')
+        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível verificar a versão: {0}.' "$reason")
+        $final = Set-WinForgeResultView -Result (New-WinForgeResult -Kind Failed -Detail $reason -Title $title) `
+            -Headline (Get-WinForgeText 'Não foi possível verificar a versão') -Note (Format-WinForgeReasonNote -Text $reason) -Next "app.update" -NextLabel (Get-WinForgeText 'Tentar de novo')
     }
 
     Exit-WinForgeAction -Result $final

@@ -97,7 +97,14 @@ function Test-WinForgeShortcutAppUri {
 
 function Test-WinForgeShortcutOtherAccount {
     # O WinForge elevado com a conta de outro Administrador (o técnico que digita a senha dele na conta da pessoa).
-    try { return [bool](Get-WinForgeJsonValue -Object (Get-WinForgeSessionInfo) -Name "UserMismatch" -Default $false) } catch { return $false }
+    try {
+        return [bool](Get-WinForgeJsonValue -Object (Get-WinForgeSessionInfo) -Name "UserMismatch" -Default $false)
+    }
+    catch {
+        # Sem a leitura da sessão, abre direto, como na própria conta; o motivo fica no log detalhado.
+        Write-Verbose "Sessão do atalho: $($_.Exception.Message)"
+        return $false
+    }
 }
 
 
@@ -182,7 +189,9 @@ function Open-WinForgeShortcut {
             return $false
         }
 
-        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível abrir ''{0}'': {1}' "$($shortcut.Title)" "$($_.Exception.Message)")
+        # O motivo legível e sem o ponto dele, com o ponto da frase.
+        $reason = ([string](ConvertTo-WinForgeReadableError -Text ([string]$_.Exception.Message))).Trim().TrimEnd('.')
+        Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível abrir ''{0}'': {1}.' "$($shortcut.Title)" "$reason")
         return $false
     }
 }

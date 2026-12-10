@@ -200,6 +200,39 @@ function Get-WinForgeCheckedAppResults {
 }
 
 
+function Add-WinForgeRemovedAppsChange {
+    <#
+    Anota no Histórico de mudanças os aplicativos que saíram (os de Results que não falharam; Results na ordem de Apps),
+    sem prometer a volta pela Microsoft Store de um que a Microsoft aposentou, e descarta a leitura guardada do winget.
+    Devolve Removed, Back (voltam pela Store) e Gone (aposentados), os nomes, para a faixa. Sem nenhum, não anota.
+    #>
+    param (
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Apps,
+        [AllowEmptyCollection()][object[]]$Results = @()
+    )
+
+    $removed = @($Results | Where-Object { $null -ne $_ -and $_.Kind -ne "Failed" } | ForEach-Object { [string]$_.Etapa })
+    $back = @($Apps | Where-Object { $removed -contains [string]$_.Label -and $_.Reinstallable } | ForEach-Object { [string]$_.Label })
+    $gone = @($Apps | Where-Object { $removed -contains [string]$_.Label -and -not $_.Reinstallable } | ForEach-Object { [string]$_.Label })
+
+    if ($removed.Count -gt 0) {
+        # "1 aplicativo removido: Dicas", e não "Dicas removido": o nome do aplicativo pode ser feminino ou plural.
+        $parts = @()
+        if ($back.Count -gt 0) {
+            $parts += $(if ($back.Count -eq 1) { (Get-WinForgeText '1 aplicativo removido: {0} (volta pela Microsoft Store)' "$(Join-WinForgeList -Items $back)") } else { (Get-WinForgeText '{0} aplicativos removidos: {1} (voltam pela Microsoft Store)' "$($back.Count)" "$(Join-WinForgeList -Items $back)") })
+        }
+        if ($gone.Count -gt 0) {
+            $parts += $(if ($gone.Count -eq 1) { (Get-WinForgeText '1 aplicativo removido: {0} (aposentado pela Microsoft, não volta)' "$(Join-WinForgeList -Items $gone)") } else { (Get-WinForgeText '{0} aplicativos removidos: {1} (aposentados pela Microsoft, não voltam)' "$($gone.Count)" "$(Join-WinForgeList -Items $gone)") })
+        }
+        [void](Add-WinForgeChange -Action (Get-WinForgeText 'Aplicativos do Windows') -Text ($parts -join "; "))
+        # A marca de "já instalado" das telas de instalar é lida de novo.
+        Clear-WinForgeInstalledWingetIdsCache
+    }
+
+    return [PSCustomObject]@{ Removed = $removed; Back = $back; Gone = $gone }
+}
+
+
 # ---------------------------------------------------------------------------
 # Ação
 # ---------------------------------------------------------------------------
@@ -264,6 +297,7 @@ function Remove-WinForgePreinstalledApps {
 
         $results = @()
         $position = 0
+        $checked = $false
 
         try {
             foreach ($app in $chosen) {
@@ -296,9 +330,14 @@ function Remove-WinForgePreinstalledApps {
             # (Get-WinForgeCheckedAppResults).
             Write-Progress -Activity (Get-WinForgeText 'Removendo aplicativos') -Status (Get-WinForgeText 'conferindo o que saiu')
             $results = @(Get-WinForgeCheckedAppResults -Apps $chosen -Results $results)
+            $checked = $true
         }
         finally {
             Write-Progress -Activity (Get-WinForgeText 'Removendo aplicativos') -Completed
+
+            # O Parar (ou um erro) no meio: os que o Windows já tinha removido entram no Histórico de mudanças, também os
+            # aposentados, que não voltam. Sem ele, a linha sai depois da conferência.
+            if (-not $checked) { [void](Add-WinForgeRemovedAppsChange -Apps $chosen -Results $results) }
         }
 
         foreach ($result in $results) {
@@ -318,24 +357,12 @@ function Remove-WinForgePreinstalledApps {
 
         $failed = @($results | Where-Object { $_.Kind -eq "Failed" })
         $names = Join-WinForgeList -Items @($failed | ForEach-Object { [string]$_.Etapa })
-        $removed = @($results | Where-Object { $_.Kind -ne "Failed" } | ForEach-Object { [string]$_.Etapa })
-        $back = @($chosen | Where-Object { $removed -contains [string]$_.Label -and $_.Reinstallable } | ForEach-Object { [string]$_.Label })
-        $gone = @($chosen | Where-Object { $removed -contains [string]$_.Label -and -not $_.Reinstallable } | ForEach-Object { [string]$_.Label })
 
-        if ($removed.Count -gt 0) {
-            # O Histórico não promete a volta pela Store de um aplicativo que a Microsoft aposentou.
-            # "1 aplicativo removido: Dicas", e não "Dicas removido": o nome do aplicativo pode ser feminino ou plural.
-            $parts = @()
-            if ($back.Count -gt 0) {
-                $parts += $(if ($back.Count -eq 1) { (Get-WinForgeText '1 aplicativo removido: {0} (volta pela Microsoft Store)' "$(Join-WinForgeList -Items $back)") } else { (Get-WinForgeText '{0} aplicativos removidos: {1} (voltam pela Microsoft Store)' "$($back.Count)" "$(Join-WinForgeList -Items $back)") })
-            }
-            if ($gone.Count -gt 0) {
-                $parts += $(if ($gone.Count -eq 1) { (Get-WinForgeText '1 aplicativo removido: {0} (aposentado pela Microsoft, não volta)' "$(Join-WinForgeList -Items $gone)") } else { (Get-WinForgeText '{0} aplicativos removidos: {1} (aposentados pela Microsoft, não voltam)' "$($gone.Count)" "$(Join-WinForgeList -Items $gone)") })
-            }
-            [void](Add-WinForgeChange -Action (Get-WinForgeText 'Aplicativos do Windows') -Text ($parts -join "; "))
-            # A marca de "já instalado" das telas de instalar é lida de novo.
-            Clear-WinForgeInstalledWingetIdsCache
-        }
+        # O Histórico não promete a volta pela Store de um aplicativo que a Microsoft aposentou (Add-WinForgeRemovedAppsChange).
+        $changed = Add-WinForgeRemovedAppsChange -Apps $chosen -Results $results
+        $removed = @($changed.Removed)
+        $back = @($changed.Back)
+        $gone = @($changed.Gone)
 
         if ($failed.Count -eq 0) {
             $detail = $(if ($results.Count -eq 1) { (Get-WinForgeText '1 aplicativo removido: {0}' "$($results[0].Etapa)") } else { (Get-WinForgeText '{0} aplicativos removidos' "$($results.Count)") })

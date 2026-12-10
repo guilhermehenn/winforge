@@ -456,6 +456,9 @@ function Find-WinForgeRegistryIssues {
         throw (Get-WinForgeRegistryViewMismatchText)
     }
 
+    # Os valores com %SystemRoot% ou %ProgramFiles% são lidos com as variáveis deste processo.
+    Assert-WinForgeFolderVariablesTrusted
+
     $finders = @{
         "uninstall"   = "Find-WinForgeBrokenUninstallEntries"
         "run"         = "Find-WinForgeBrokenRunEntries"
@@ -741,9 +744,9 @@ function Export-WinForgeRegistryBackup {
     <#
     Salva o que vai mudar antes de mexer. Chaves inteiras (programas em Aplicativos instalados, App Paths) vão para um
     .reg, que o desfazer importa. Valores soltos (Run, MuiCache, SharedDLLs, ajudas, fontes) vão para um .json com a chave,
-    o nome, o tipo e o dado de cada um: o desfazer recria só esses valores. Antes, a chave que os continha ia inteira
-    para o .reg, e desfazer importava a chave toda, voltando também valores que outros programas tinham mudado depois.
-    Devolve File (o .reg, ou "") e Values (o .json, ou ""); lança erro se algo não pôde ser salvo (aí nada é removido).
+    o nome, o tipo e o dado de cada um: o desfazer recria só esses valores, e não a chave inteira, que voltaria também
+    os valores que outros programas mudaram depois. Devolve File (o .reg, ou "") e Values (o .json, ou ""); lança erro
+    se algo não pôde ser salvo (aí nada é removido).
     #>
     param (
         [Parameter(Mandatory)][object[]]$Issues,
@@ -779,7 +782,7 @@ function Export-WinForgeRegistryBackup {
         if ($null -eq $record) { continue }
 
         if ([string]::IsNullOrEmpty($record.Kind)) {
-            # Tipo raro, que o JSON não guardaria igual: a chave inteira vai para o .reg, como antes.
+            # Tipo raro, que o JSON não guardaria igual: a chave inteira vai para o .reg.
             if (-not $keys.Contains([string]$issue.Key)) { $keys.Add([string]$issue.Key) }
             continue
         }
@@ -908,6 +911,9 @@ function Clear-WinForgeRegistryIssues {
     if (Test-WinForgeRegistryViewMismatch) {
         throw (Get-WinForgeRegistryViewMismatchText)
     }
+
+    # A mesma regra da busca: a conferência de antes de remover também lê os caminhos com as variáveis.
+    Assert-WinForgeFolderVariablesTrusted
 
     # A busca pode ter sido minutos antes (a Verificação do PC lista e só depois corrige): um disco ligado nesse
     # meio-tempo, ou um programa reinstalado, faz o arquivo voltar a existir, e a referência deixa de estar quebrada. A
@@ -1068,7 +1074,7 @@ function Invoke-WinForgeRegistryCleanup {
             Write-WinForgeStatus -Type Success -Message "$removedText."
             Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Para desfazer, use Manutenção > Histórico de mudanças.')
 
-            # A faixa diz quantas saíram e leva ao Histórico de mudanças, onde fica o desfazer (antes, só o texto apontava).
+            # A faixa diz quantas saíram e leva ao Histórico de mudanças, onde fica o desfazer.
             # Numa ressalva (alguma não pôde ser removida), o título e a frase continuam os dela, e o botão também entra: o
             # que saiu tem desfazer do mesmo jeito.
             if ([string]$result.Kind -eq "Ok") {

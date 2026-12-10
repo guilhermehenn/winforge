@@ -33,7 +33,8 @@ set "WINFORGE_UNBLOCK=1"
 "%WINFORGE_PS%" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$r = $env:WINFORGE_ROOT; if ($env:WINFORGE_UNBLOCK) { Get-ChildItem -LiteralPath $r -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue }; $p = ''; foreach ($s in 'MachinePolicy', 'UserPolicy') { $p = [string](Get-ExecutionPolicy -Scope $s); if ($p -ne 'Undefined') { break } }; if ($p -eq 'Restricted' -or ($p -eq 'AllSigned' -and (Get-AuthenticodeSignature -LiteralPath (Join-Path $r $env:WINFORGE_SCRIPT)).Status -ne 'Valid')) { exit 5 }; exit 0" >nul 2>&1
 if "%ERRORLEVEL%"=="5" goto politica
 
-rem O script pede o Administrador sozinho (o aviso do Windows) e continua numa janela nova.
+rem O script pede o Administrador sozinho (o aviso do Windows) e continua na janela do instalador (sem ela, num
+rem console novo).
 "%WINFORGE_PS%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0WinForge.Setup.ps1" %*
 set "WINFORGE_CODE=%ERRORLEVEL%"
 goto sair

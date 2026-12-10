@@ -1571,7 +1571,7 @@ function Close-WinForgeGuiReader {
 
 
 # ---------------------------------------------------------------------------
-# Auxiliares da janela (lógica sem WPF, para ser testada fora do Windows)
+# Auxiliares da janela (lógica sem WPF)
 # ---------------------------------------------------------------------------
 
 function Format-WinForgeClock {

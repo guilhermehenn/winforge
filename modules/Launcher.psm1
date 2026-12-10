@@ -76,7 +76,7 @@ function Get-WinForgePowerShellPath {
     próprio Windows informa (Get-WinForgeSystemDirectory), e não pela variável SystemRoot: uma variável da conta
     (HKCU\Environment, que qualquer programa dela grava sem pedir Administrador) troca a SystemRoot também no WinForge
     elevado, e este caminho é o do que roda como Administrador (o instalador da atualização, a desinstalação gravada em
-    Aplicativos instalados), o do atalho e o do monitor. Só sem a resposta do Windows (fora dele, nos testes), a variável;
+    Aplicativos instalados), o do atalho e o do monitor. Só sem a resposta do Windows (fora dele), a variável;
     sem o arquivo, o PowerShell que está rodando ($PSHOME) e, por último, o nome.
     #>
     $system = ([string](Get-WinForgeSystemDirectory)).Trim().TrimEnd("\")
@@ -570,6 +570,7 @@ function Get-WinForgeAppFolderWriters {
         }
     }
     catch {
+        Write-Verbose "Permissões da pasta do WinForge: $($_.Exception.Message)"
         $writers = @()
     }
 
@@ -703,6 +704,7 @@ function Test-WinForgeAppShortcutNeeded {
         $places = @(Get-WinForgeShortcutState -Identity)
     }
     catch {
+        Write-Verbose "Destaque do atalho: $($_.Exception.Message)"
         return $true
     }
 
@@ -859,6 +861,7 @@ function Get-WinForgeAboutShortcutRow {
         return [PSCustomObject]@{ Label = (Get-WinForgeText 'Atalho'); Text = (Join-WinForgeList -Items $with); Level = "Normal" }
     }
     catch {
+        Write-Verbose "Linha do atalho: $($_.Exception.Message)"
         return [PSCustomObject]@{ Label = (Get-WinForgeText 'Atalho'); Text = (Get-WinForgeText 'não foi possível ler'); Level = "Muted" }
     }
 }
@@ -877,7 +880,7 @@ function Get-WinForgeAboutPageStatus {
     try {
         $build = "$(Get-WinForgeBuild)"
         $known = $null
-        try { $known = Get-WinForgeKnownUpdate } catch { $known = $null }
+        try { $known = Get-WinForgeKnownUpdate } catch { Write-Verbose "Última versão conhecida: $($_.Exception.Message)"; $known = $null }
 
         if ($null -ne $known -and $known.Newer) {
             $rows += [PSCustomObject]@{ Label = (Get-WinForgeText 'Versão'); Text = (Get-WinForgeText '{0}; a versão {1} está disponível' "$build" "$($known.Latest)"); Level = "Warn"; Opens = "app.update" }
@@ -890,6 +893,7 @@ function Get-WinForgeAboutPageStatus {
         }
     }
     catch {
+        Write-Verbose "Linha da versão: $($_.Exception.Message)"
         $rows += [PSCustomObject]@{ Label = (Get-WinForgeText 'Versão'); Text = (Get-WinForgeText 'não foi possível ler'); Level = "Muted" }
     }
 
@@ -911,6 +915,7 @@ function Get-WinForgeAboutPageStatus {
         $rows += [PSCustomObject]@{ Label = (Get-WinForgeText 'Instalação'); Text = $install.Text; Level = $install.Level }
     }
     catch {
+        Write-Verbose "Linha da instalação: $($_.Exception.Message)"
         $rows += [PSCustomObject]@{ Label = (Get-WinForgeText 'Instalação'); Text = (Get-WinForgeText 'não foi possível ler'); Level = "Muted" }
     }
 
@@ -932,6 +937,7 @@ function Get-WinForgeAboutPageStatus {
         }
     }
     catch {
+        Write-Verbose "Linha do Administrador: $($_.Exception.Message)"
         $rows += [PSCustomObject]@{ Label = (Get-WinForgeText 'Administrador'); Text = (Get-WinForgeText 'não foi possível ler'); Level = "Muted" }
     }
 

@@ -17,8 +17,8 @@ $script:WinForgeDefenderStuckUntil = [datetime]::MinValue
 $script:WinForgeDefenderStuckMinutes = 5
 
 # O SMB 1.0 pelo DISM (Get-WinForgeSmb1State), num runspace à parte e com prazo: a consulta do DISM não tem prazo
-# próprio. O bloco fica numa variável para os testes simularem o Windows; ele devolve o estado ("Enabled",
-# "EnablePending"...) ou "Absent" quando o recurso nem existe neste Windows.
+# próprio. O bloco devolve o estado ("Enabled", "EnablePending"...) ou "Absent" quando o recurso nem existe neste
+# Windows.
 $script:WinForgeSmb1Read = {
     $feature = @(Get-WindowsOptionalFeature -Online -FeatureName "SMB1Protocol" -ErrorAction Stop) | Select-Object -First 1
     if ($null -eq $feature) { "Absent" } else { [string]$feature.State }
@@ -375,7 +375,7 @@ function Get-WinForgeThreatListText {
 
 
 function New-WinForgeSecurityFinding {
-    # Um ponto de atenção. Id identifica o assunto (a tela e os testes não dependem do texto); Short é o nome curto com
+    # Um ponto de atenção. Id identifica o assunto (quem decide não depende do texto); Short é o nome curto com
     # que a faixa de resultado lista os pontos ("2 ameaças ativas").
     param (
         [Parameter(Mandatory)]
@@ -752,8 +752,7 @@ function Show-WinForgeSecurityStatus {
 
         # A faixa da janela: o título diz o que pede ação (um ponto pelo nome, vários pela conta), em vermelho quando o PC
         # está sem proteção (antivírus ou tempo real desligado, ameaça ativa, firewall desligado na rede pública), e o
-        # botão leva aonde se resolve o mais grave. Antes, era sempre o amarelo de "Concluído com ressalvas", com todos os
-        # pontos numa frase só.
+        # botão leva aonde se resolve o mais grave.
         $publicOff = ($null -ne $status.Firewall -and @(Get-WinForgeFirewallGaps -Firewall $status.Firewall | Where-Object { $_.Name -eq "Public" }).Count -gt 0)
         # Com outro antivírus no lugar, as ameaças que o Defender guarda são ressalva (quem decide é o outro), como na auditoria.
         $severe = @($problems | Where-Object { $_.Id -in @("antivirus-off", "realtime-off") -or ($_.Id -eq "threats" -and $antivirus.Mode -ne "Other") -or ($_.Id -eq "firewall-off" -and $publicOff) })
@@ -1552,7 +1551,8 @@ function Get-WinForgeMpCmdRunPath {
         }
     }
     catch {
-        # Sem a pasta de plataforma, vale o caminho clássico.
+        # Sem a pasta de plataforma, vale o caminho clássico (o motivo no log detalhado).
+        Write-Verbose "MpCmdRun, as pastas de plataforma: $($_.Exception.Message)"
     }
 
     $candidates += "$(Get-WinForgeSystemDrive)\Program Files\Windows Defender\MpCmdRun.exe"
@@ -1829,16 +1829,24 @@ function Test-WinForgeScanPath {
 
     Write-WinForgeStatus -Type Error -Message $problem.Message
 
+    # A faixa diz o que houve, e o botão abre a pergunta de novo.
+    $retry = (Get-WinForgeText 'Tentar de novo')
+
     if ($problem.Kind -eq "Incomplete") {
-        return (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'caminho incompleto'))
+        return (Set-WinForgeResultView -Result (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'caminho incompleto')) `
+                -Headline (Get-WinForgeText 'Caminho incompleto') -Note (Get-WinForgeText 'Informe o caminho completo, com a unidade (por exemplo, D:\Fotos).') `
+                -Tone Bad -Next "security.folder-scan" -NextLabel $retry)
     }
 
     $result = New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'caminho não encontrado')
 
     if ($problem.Note) {
         Write-WinForgeStatus -Type Info -Message $problem.Note
-        [void](Set-WinForgeResultView -Result $result -Headline (Get-WinForgeText 'Pasta ou arquivo não encontrado') -Note $problem.Note -Tone Bad)
     }
+
+    [void](Set-WinForgeResultView -Result $result -Headline (Get-WinForgeText 'Pasta ou arquivo não encontrado') `
+            -Note $(if ($problem.Note) { $problem.Note } else { (Get-WinForgeText 'Confira o caminho e tente de novo.') }) `
+            -Tone Bad -Next "security.folder-scan" -NextLabel $retry)
 
     return $result
 }
@@ -1965,7 +1973,8 @@ function Invoke-WinForgeDefenderScan {
                 Write-WinForgeScanStopped -Type $Type
             }
             catch {
-                # O fluxo já está sendo encerrado; nada mais a fazer.
+                # O fluxo já está sendo encerrado; nada mais a fazer (o motivo no log detalhado).
+                Write-Verbose "Verificação interrompida: $($_.Exception.Message)"
             }
         }
     }
@@ -2462,7 +2471,8 @@ function Get-WinForgeBitLockerState {
         return "Off"
     }
     catch {
-        # Sem resposta: fica como "não verificado".
+        # Sem resposta: fica como "não verificado" (o motivo no log detalhado).
+        Write-Verbose "BitLocker do disco do sistema: $($_.Exception.Message)"
     }
 
     return $null
@@ -3482,7 +3492,7 @@ function Get-WinForgeKeyFileComputerName {
     O nome do PC no nome e no texto do arquivo da chave: o que o Windows registra (Environment.MachineName, o mesmo do
     Backup antes de formatar), e não a variável COMPUTERNAME, que uma variável da conta troca também no WinForge elevado
     (um nome com "\..\" levaria o arquivo, gravado como Administrador, para fora da pasta escolhida). Só com letras que um
-    nome de arquivo aceita; sem nome, "PC". -Name é para os testes darem um nome qualquer.
+    nome de arquivo aceita; sem nome, "PC". -Name: outro nome no lugar do que o Windows registra.
     #>
     param ([string]$Name = "")
 
@@ -3565,6 +3575,8 @@ function Save-WinForgeBitLockerKeyFile {
 
 function Select-WinForgeBitLockerKeyFolder {
     # Onde salvar a cópia: um pendrive (as unidades removíveis à vista) ou uma pasta digitada. "" = cancelado.
+    # Uma pasta digitada que não serve (sem a letra do disco, ou que não existe) é perguntada de novo, até três vezes, como
+    # na Verificar uma pasta; na terceira, a tela diz o motivo (Show-WinForgeBitLockerKey).
     $options = @()
     $places = @{}
     $position = 0
@@ -3593,9 +3605,19 @@ function Select-WinForgeBitLockerKeyFolder {
 
         # "E:" sozinho é a raiz do pendrive.
         if ($typed -match '^[A-Za-z]:$') { $typed += "\" }
-        if ($typed -match '^[A-Za-z]:[\\/]' -or $typed -match '^\\\\[^\\]+\\[^\\]+') { return $typed }
 
-        Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Digite o caminho completo da pasta, com a letra do disco (por exemplo, E:\Chaves).')
+        if (-not ($typed -match '^[A-Za-z]:[\\/]' -or $typed -match '^\\\\[^\\]+\\[^\\]+')) {
+            Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'Digite o caminho completo da pasta, com a letra do disco (por exemplo, E:\Chaves).')
+            continue
+        }
+
+        # Uma pasta que não existe (um erro de digitação, ou uma unidade de rede mapeada, que o WinForge elevado não vê)
+        # é perguntada de novo, com o motivo logo acima; na terceira, volta e a tela diz o motivo.
+        if ($attempt -eq 2 -or (Test-Path -LiteralPath $typed -PathType Container)) { return $typed }
+
+        Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'A pasta não existe: {0}' "$typed")
+        $note = Get-WinForgeMissingDriveNote -Path $typed
+        if ($note) { Write-WinForgeStatus -Type Info -Message $note }
     }
 
     return ""
@@ -3744,8 +3766,12 @@ function Show-WinForgeBitLockerKey {
 
                 if ($note) {
                     Write-WinForgeStatus -Type Info -Message $note
-                    [void](Set-WinForgeResultView -Result $final -Headline (Get-WinForgeText 'A pasta não existe') -Note $note -Tone Bad)
                 }
+
+                # A faixa diz o que houve e o botão abre a tela de novo, como quando a cópia não grava.
+                [void](Set-WinForgeResultView -Result $final -Headline (Get-WinForgeText 'A pasta não existe') `
+                        -Note $(if ($note) { $note } else { (Get-WinForgeText 'Confira o caminho e tente de novo.') }) `
+                        -Tone Bad -Next "security.bitlocker-key" -NextLabel (Get-WinForgeText 'Tentar de novo'))
             }
             else {
                 # Uma cópia dentro do próprio disco criptografado não ajuda quando o disco não abre.

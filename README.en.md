@@ -22,7 +22,7 @@ Take care of your Windows PC in one place: WinForge cleans, repairs, updates and
 ## Why WinForge
 
 - **Everything in one place:** cleanup, Windows repair, updates, network, security, programs and tweaks, in four groups: Care, Fix, Protect and Configure.
-- **No scares:** anything that deletes or goes deep into the system asks first. Each tweak keeps its original value, and **Optimize** starts with a restore point.
+- **No scares:** anything that deletes or goes deep into the system asks first. Each tweak keeps its original value, and **Optimize** creates a restore point before updating or repairing Windows.
 - **Warns before trouble:** an optional icon near the clock warns when the disk fills up or shows signs of failing, protection turns off or maintenance is due.
 - **Uses Windows' own tools:** Windows Update, Microsoft Defender, DISM, SFC, CHKDSK and winget, with no third-party "boosters".
 - **Your data stays on your PC:** no account and no telemetry.
@@ -33,7 +33,7 @@ Take care of your Windows PC in one place: WinForge cleans, repairs, updates and
 2. Open **WinForge-Setup.cmd** and accept the Windows administrator prompt. WinForge shows up in the Start menu and in **Settings > Apps**.
 3. Open WinForge. On **Home**, the health score tells you how the PC is doing, and two buttons take care of the rest:
    - **Check the PC** checks the PC in 11 steps and fixes what is safe with one click;
-   - **Optimize** runs the full maintenance in 20 steps: the questions come first, then it carries on by itself. It can take more than an hour.
+   - **Optimize** has three levels: the quick optimization, in minutes and with no questions; the recommended one, for every month; and the full one, which also repairs Windows and the disk (it can take more than an hour). The questions come first, then it carries on by itself.
 
 Rather not install? Open **WinForge.cmd** straight from the extracted folder.
 
@@ -105,7 +105,7 @@ No. WinForge's security uses Windows' own Microsoft Defender: it checks the prot
 <details>
 <summary><strong>Something changed that I didn't want. How do I go back?</strong></summary>
 
-In **Maintenance > Change history**, each change that can be undone has its undo. For all Windows tweaks at once, **Windows tweaks > Undo WinForge tweaks**. And the restore point that Optimize creates at the start brings the system back through Windows System Restore.
+In **Maintenance > Change history**, each change that can be undone has its undo. For all Windows tweaks at once, **Windows tweaks > Undo WinForge tweaks**. And the restore point that Optimize creates (at the recommended and full levels) brings the system back through Windows System Restore.
 </details>
 
 <details>

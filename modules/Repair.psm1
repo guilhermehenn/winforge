@@ -1008,18 +1008,6 @@ function Invoke-WinForgeDismAndSfc {
 # Unidades
 # ---------------------------------------------------------------------------
 
-function Get-WinForgeSystemDriveLetter {
-    # "C:", a unidade do Windows. Sem a variável SystemDrive (um ambiente montado à mão), sai da pasta do Windows; sem
-    # nenhuma das duas, "C:", e não um texto vazio que viraria um comando sem unidade.
-    $drive = [string]$env:SystemDrive
-
-    if ($drive -match '^[A-Za-z]:$') { return $drive.ToUpperInvariant() }
-    if ([string]$env:SystemRoot -match '^([A-Za-z]:)') { return $Matches[1].ToUpperInvariant() }
-
-    return "C:"
-}
-
-
 function Get-WinForgeChkdskDrives {
     <#
     As unidades que o CHKDSK verifica com o Windows aberto (/scan): discos fixos do PC formatados em NTFS. Pendrives,
@@ -1027,8 +1015,11 @@ function Get-WinForgeChkdskDrives {
     BitLocker, que não tem sistema de arquivos legível. A do Windows vem primeiro. Cada uma: Drive, Label, Free, Size,
     System e External (um HD ou SSD externo, pela USB: o Windows o vê como disco fixo, mas o reparo agendado só roda com
     ele conectado). Sem leitura do Windows, só a do sistema.
+    A unidade do Windows é a que ele mesmo informa (Get-WinForgeSystemDrive), e não a variável SystemDrive: uma variável
+    da conta (HKCU\Environment) a troca, também no WinForge elevado, e levaria o CHKDSK, o reparo agendado e Otimizar a
+    unidade para outro disco, dito "a do Windows".
     #>
-    $system = Get-WinForgeSystemDriveLetter
+    $system = Get-WinForgeSystemDrive
     $drives = @()
 
     try {
@@ -1100,7 +1091,7 @@ function Select-WinForgeChkdskDrive {
     # "" = cancelou.
     param ([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Drives)
 
-    if ($Drives.Count -eq 0) { return (Get-WinForgeSystemDriveLetter) }
+    if ($Drives.Count -eq 0) { return (Get-WinForgeSystemDrive) }
     if ($Drives.Count -eq 1) { return [string]$Drives[0].Drive }
 
     $options = @(
@@ -1135,7 +1126,7 @@ function Set-WinForgeChkdskStartupRepair {
     Windows rodar o reparo. A marcação não se desfaz: se o chkntfs falhar, nada foi mudado.
     #>
     param (
-        [string]$Drive = (Get-WinForgeSystemDriveLetter)
+        [string]$Drive = (Get-WinForgeSystemDrive)
     )
 
     foreach ($command in @("chkntfs.exe", "fsutil.exe")) {
@@ -1162,13 +1153,15 @@ function Set-WinForgeChkdskStartupRepair {
 
 
 function Invoke-WinForgeScheduleChkdskRepair {
-    # Pergunta já feita pelo chamador; aqui só agenda e conta o que aconteceu.
-    param ([string]$Drive = (Get-WinForgeSystemDriveLetter))
+    # Pergunta já feita pelo chamador; aqui só agenda, conta o que aconteceu e anota no Histórico de mudanças, também
+    # quando quem agenda é o fim do Otimizar, e não esta tela. A marcação não se desfaz: a linha vem sem desfazer.
+    param ([string]$Drive = (Get-WinForgeSystemDrive))
 
     try {
         [void](Set-WinForgeChkdskStartupRepair -Drive $Drive)
         # Com a Inicialização Rápida, "Desligar" e ligar pode pular a verificação de inicialização; "Reiniciar", não.
         Write-WinForgeStatus -Type Success -Message (Get-WinForgeText 'Reparo da unidade {0} agendado: use Reiniciar (não Desligar) e não desligue o PC até o Windows abrir.' "$Drive")
+        [void](Add-WinForgeChange -Action (Get-WinForgeText 'Verificar o sistema de arquivos (CHKDSK)') -Text (Get-WinForgeText 'reparo da unidade {0} agendado para a próxima inicialização' "$Drive"))
         return $true
     }
     catch {
@@ -1208,7 +1201,7 @@ function Start-WinForgeChkdsk {
         }
         else {
             $drives = @()
-            $drive = Get-WinForgeSystemDriveLetter
+            $drive = Get-WinForgeSystemDrive
 
             if (-not $Embedded) {
                 Write-Progress -Activity $title -Status (Get-WinForgeText 'lendo os discos do PC')
@@ -1320,8 +1313,8 @@ function Start-WinForgeChkdsk {
                                 Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'A unidade {0} é um disco externo: deixe-o conectado ao reiniciar, ou o reparo não roda.' "$drive")
                             }
 
+                            # A linha do Histórico de mudanças vem de Invoke-WinForgeScheduleChkdskRepair.
                             $result = New-WinForgeResult -Kind Warning -Detail (Get-WinForgeText 'reparo da unidade {0} agendado para a próxima inicialização' "$drive") -Data @{ RebootRequired = $true }
-                            [void](Add-WinForgeChange -Action $title -Text $result.Detail)
                             [void](Set-WinForgeResultView -Result $result -Headline (Get-WinForgeText 'Reparo da unidade {0} agendado' "$drive") `
                                     -Note (Get-WinForgeText 'Ele roda ao reiniciar, antes de o Windows abrir: use Reiniciar, e não Desligar.{0}' "$(if ($external) { (Get-WinForgeText ' Deixe o disco externo conectado.') })"))
 
@@ -1393,7 +1386,7 @@ function Start-WinForgeDriveOptimization {
         [switch]$PassThru
     )
 
-    $drive = Get-WinForgeSystemDriveLetter
+    $drive = Get-WinForgeSystemDrive
 
     # Ler o tipo do disco pode levar alguns segundos na primeira consulta: dentro da Manutenção, onde a explicação nem
     # aparece em destaque, fica de fora.

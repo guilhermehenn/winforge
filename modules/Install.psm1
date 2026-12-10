@@ -687,7 +687,7 @@ function New-WinForgeProtectedUpdateSource {
 function Get-WinForgeUpdateBackupFolder {
     # Onde a troca guarda a cópia dos arquivos de agora. Com a versão nova numa pasta preparada pelo Administrador
     # (Arquivos de Programas\WinForge-update-<guid>), a cópia fica nela, fora do alcance da conta; sem isso, em
-    # %LOCALAPPDATA%\WinForge\update\anterior, como antes.
+    # %LOCALAPPDATA%\WinForge\update\anterior.
     param ([Parameter(Mandatory)][string]$Source)
 
     $programFiles = Get-WinForgeFullPath -Path (Get-WinForgeProgramFilesFolders).Native
@@ -899,7 +899,7 @@ function Install-WinForgeUpdatePackage {
     Aplicativos instalados, abre o monitor de novo se ele estava aberto e grava o resultado para o WinForge mostrar ao
     abrir. Abre o WinForge de novo em qualquer caso: na versão nova, ou na mesma, com o motivo. A cópia de segurança fica
     na pasta que o Administrador preparou para a versão nova, quando ela vem de uma (Get-WinForgeUpdateBackupFolder); sem
-    isso (o WinForge sem instalar, ou uma versão anterior abrindo esta), na pasta de dados, como antes.
+    isso (o WinForge sem instalar, ou uma versão anterior abrindo esta), na pasta de dados.
     #>
     param (
         [Parameter(Mandatory)][string]$Source,
@@ -1010,20 +1010,187 @@ function Remove-WinForgeEmptyFolders {
 }
 
 
+function Get-WinForgeSetupInstallMode {
+    <#
+    O que o WinForge.Setup.ps1 vai fazer, pela versão do pacote (Build) e a da pasta (Current, "" sem WinForge nela):
+    Install (a primeira vez), Update (uma versão mais nova), Reinstall (a mesma versão) ou Downgrade (uma versão mais
+    velha que a instalada). Uma versão que não se lê conta como atualização.
+    #>
+    param (
+        [string]$Build = "",
+        [string]$Current = ""
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Current)) { return "Install" }
+
+    $new = ConvertTo-WinForgeVersion -Text $Build
+    $old = ConvertTo-WinForgeVersion -Text $Current
+
+    if ($null -ne $new -and $null -ne $old) {
+        if ($old -gt $new) { return "Downgrade" }
+        if ($old -eq $new) { return "Reinstall" }
+    }
+
+    return "Update"
+}
+
+
+function Install-WinForgePackage {
+    <#
+    O trabalho do WinForge.Setup.ps1 depois da pergunta, o mesmo com a janela e no console: troca os arquivos de Root
+    pelos de Source (guardando os de antes, para voltar ao que era se algo falhar), entra em Configurações > Aplicativos,
+    grava os atalhos (o da Área de Trabalho só com -DesktopShortcut, na primeira instalação; numa atualização, o que já
+    existe é regravado, para continuar abrindo esta pasta), passa o monitor e a manutenção agendada que abriam outra
+    pasta para a instalada e abre de novo o monitor que estava aberto. Quem chama já conferiu que a janela e o menu desta
+    pasta estão fechados.
+    Os passos são os de Get-WinForgeSetupInstallSteps: 0 os arquivos, 1 Configurações > Aplicativos, 2 os atalhos, 3 o
+    monitor e a manutenção agendada. OnStep é chamado ao começar cada um, e com 4 no fim, com os avisos e as notas até
+    ali (um erro dele não para a instalação). Devolve Ok, ErrorText (a frase do erro, a do console), Reason (só o motivo),
+    Failed (o passo que falhou, -1 nenhum), RollbackFailed, BackupFolder, Warnings e Notes (@{ <passo> = "frase" }).
+    #>
+    param (
+        [Parameter(Mandatory)][string]$Source,
+        [Parameter(Mandatory)][string]$Root,
+        [string]$Build = "",
+        [string]$Current = "",
+        [switch]$DesktopShortcut,
+        [scriptblock]$OnStep = $null
+    )
+
+    $warnings = @{}
+    $notes = @{}
+    $callback = $OnStep
+
+    $report = {
+        param ([int]$Index)
+
+        if ($null -eq $callback) { return }
+
+        try { & $callback $Index $warnings $notes } catch { Write-Verbose "Andamento: $($_.Exception.Message)" }
+    }
+
+    $add = {
+        # Junta a frase às que o passo já tem (uma por linha).
+        param ([hashtable]$Table, [int]$Index, [string]$Text)
+
+        $Table[$Index] = $(if ($Table.ContainsKey($Index)) { "$($Table[$Index])`n$Text" } else { $Text })
+    }
+
+    & $report 0
+
+    $agentWasOpen = (@(Get-WinForgeRunningCopies -Root $Root | Where-Object { $_.Kind -eq "Agent" }).Count -gt 0)
+    if ($agentWasOpen) { [void](Stop-WinForgeAgent) }
+
+    $outcome = Install-WinForgeFiles -Source $Source -Target $Root -BackupFolder (Join-Path (Get-WinForgeUpdateFolder) "anterior")
+
+    if (-not $outcome.Ok) {
+        $text = $(if ($outcome.RollbackFailed) { (Get-WinForgeText 'Não foi possível instalar ({0}), e alguns arquivos não voltaram sozinhos. A cópia dos arquivos anteriores está em {1}.' "$($outcome.Error)" "$($outcome.BackupFolder)") }
+            elseif ($Current) { (Get-WinForgeText 'Não foi possível instalar ({0}). Nada mudou: o WinForge continua na versão {1}.' "$($outcome.Error)" "$Current") }
+            else { (Get-WinForgeText 'Não foi possível instalar: {0}.' "$($outcome.Error)") })
+
+        if ($agentWasOpen) { try { [void](Start-WinForgeAgent -Root $Root) } catch { Write-Verbose "Monitor: $($_.Exception.Message)" } }
+
+        return [PSCustomObject]@{ Ok = $false; ErrorText = $text; Reason = [string]$outcome.Error; Failed = 0; RollbackFailed = [bool]$outcome.RollbackFailed; BackupFolder = [string]$outcome.BackupFolder; Warnings = $warnings; Notes = $notes }
+    }
+
+    & $report 1
+
+    try {
+        Register-WinForgeInstall -Root $Root -Build $Build
+    }
+    catch {
+        & $add $warnings 1 (Get-WinForgeText 'O WinForge não entrou em Aplicativos instalados: {0}' "$(([string]$_.Exception.Message).TrimEnd('.'))")
+    }
+
+    & $report 2
+
+    foreach ($place in @(Get-WinForgeCommonShortcutPaths)) {
+        $exists = Test-Path -LiteralPath $place.Path -PathType Leaf
+
+        if ($place.Id -eq "Desktop" -and -not $exists -and ($Current -or -not $DesktopShortcut)) { continue }
+
+        try {
+            Save-WinForgeInstallShortcut -Path $place.Path -Root $Root
+        }
+        catch {
+            & $add $warnings 2 (Get-WinForgeText 'Não foi possível criar o atalho {0}: {1}' "$(if ($place.Id -eq 'Desktop') { (Get-WinForgeText 'na Área de Trabalho') } else { (Get-WinForgeText 'no Menu Iniciar') })" "$(([string]$_.Exception.Message).TrimEnd('.'))")
+        }
+    }
+
+    # Os atalhos desta conta que abriam a pasta extraída passam a abrir a instalada; onde o instalador já pôs o atalho para
+    # todos os usuários, o desta conta sai (ficaria repetido no Menu Iniciar ou na Área de Trabalho).
+    foreach ($place in @(Get-WinForgeShortcutLocation)) {
+        if (Test-WinForgeShortcutOpens -Path $place.Path -Root $Source) {
+            try {
+                if (Test-WinForgeInstallerShortcut -Id $place.Id -Root $Root) { Remove-Item -LiteralPath $place.Path -Force -ErrorAction Stop }
+                else { Save-WinForgeInstallShortcut -Path $place.Path -Root $Root }
+            }
+            catch {
+                Write-Verbose "Atalho: $($_.Exception.Message)"
+            }
+        }
+    }
+
+    & $report 3
+
+    # O monitor e a manutenção agendada que abriam outra pasta do WinForge (a extraída do zip) passam a abrir a
+    # instalada: as atualizações trocam só ela, e a outra pasta pode ser apagada. Com a conta de outro Administrador, o
+    # monitor é o da conta de quem usa o PC (a entrada dele não está aqui) e fica como está.
+    if (-not (Test-WinForgeUserContextMismatch)) {
+        try {
+            if (Move-WinForgeAgentEntry -Root $Root) {
+                & $add $notes 3 (Get-WinForgeText 'O monitor na bandeja passa a abrir da pasta instalada.')
+                $agentScript = Get-WinForgeAgentScriptPath -Root $Root
+
+                if (@(Get-WinForgeAgentProcesses | Where-Object { ([string]$_.CommandLine).IndexOf($agentScript, [StringComparison]::OrdinalIgnoreCase) -lt 0 }).Count -gt 0) {
+                    [void](Stop-WinForgeAgent)
+                    $agentWasOpen = $true
+                }
+            }
+        }
+        catch {
+            & $add $warnings 3 (Get-WinForgeText 'O monitor na bandeja continua abrindo da pasta antiga ({0}); para trocar, use Sobre o WinForge > Monitor na bandeja.' "$(([string]$_.Exception.Message).TrimEnd('.'))")
+        }
+    }
+
+    try {
+        $schedule = Get-WinForgeScheduleStatus
+        $console = Join-Path $Root "WinForge.Console.ps1"
+
+        if ($schedule.Installed -and $schedule.Enabled -and -not $schedule.OtherUser -and $schedule.ScriptPath -and
+            (Split-Path -Leaf $schedule.ScriptPath) -ieq "WinForge.Console.ps1" -and -not (Test-WinForgeSchedulePathSame -Path $schedule.ScriptPath -Other $console)) {
+            $day = $(if ($null -ne $schedule.Day -and [int]$schedule.Day -ge 1 -and [int]$schedule.Day -le 28) { [int]$schedule.Day } else { 1 })
+            & $add $notes 3 (Get-WinForgeText 'A manutenção agendada rodava o WinForge de outra pasta; ela passa a rodar o da pasta instalada.')
+            [void](Register-WinForgeScheduledMaintenance -Day $day -Root $Root)
+        }
+    }
+    catch {
+        Write-Verbose "Manutenção agendada: $($_.Exception.Message)"
+    }
+
+    if ($agentWasOpen) { try { [void](Start-WinForgeAgent -Root $Root) } catch { Write-Verbose "Monitor: $($_.Exception.Message)" } }
+
+    & $report 4
+
+    return [PSCustomObject]@{ Ok = $true; ErrorText = ""; Reason = ""; Failed = -1; RollbackFailed = $false; BackupFolder = [string]$outcome.BackupFolder; Warnings = $warnings; Notes = $notes }
+}
+
+
 function Get-WinForgeSetupFiles {
     <#
     Os arquivos de que o WinForge.Setup.ps1 precisa para desinstalar desta pasta, como caminhos relativos: ele mesmo, os
-    scripts que mostram que a pasta é do WinForge (Test-WinForgePackageFolder), os módulos que ele carrega, as traduções e
-    o ícone da entrada em Aplicativos instalados.
+    scripts que mostram que a pasta é do WinForge (Test-WinForgePackageFolder), os módulos que ele carrega (os de todas as
+    ações e os da janela dele), a janela, as traduções e o ícone da entrada em Aplicativos instalados.
     #>
     param ([Parameter(Mandatory)][string]$Root)
 
     $files = @("WinForge.Setup.ps1", "WinForge-Setup.cmd", "WinForge.Gui.ps1", "WinForge.Console.ps1", "WinForge.cmd",
-        (Join-Path "modules" "Modules.psd1"), (Join-Path "modules" "Core.psm1"), (Join-Path "gui" "MainWindow.xaml"), (Join-Path "assets" "WinForge.ico"))
+        (Join-Path "modules" "Modules.psd1"), (Join-Path "modules" "Core.psm1"), (Join-Path "gui" "MainWindow.xaml"), (Join-Path "gui" "SetupWindow.xaml"),
+        (Join-Path "assets" "WinForge.ico"))
 
     try {
         $manifest = Import-PowerShellDataFile -LiteralPath (Join-Path (Join-Path $Root "modules") "Modules.psd1") -ErrorAction Stop
-        foreach ($name in @($manifest.Common)) { $files += (Join-Path "modules" "$name.psm1") }
+        foreach ($name in (@($manifest.Common) + @($manifest.Setup))) { $files += (Join-Path "modules" "$name.psm1") }
     }
     catch {
         Write-Verbose "Módulos do Setup: $($_.Exception.Message)"

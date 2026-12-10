@@ -441,7 +441,8 @@ function New-WinForgeBackupReadme {
     $lines.Add("==================")
     $lines.Add("")
     $lines.Add((Get-WinForgeText 'Criado em : {0}' "$(Format-WinForgeDateTime -When ([datetime]$Manifest.CreatedAt))"))
-    $lines.Add("Computador: $($Manifest.Computer)")
+    # O rótulo traduzido, como os outros do LEIA-ME.
+    $lines.Add((Get-WinForgeText 'Computador: {0}' "$($Manifest.Computer)"))
     $lines.Add("Windows   : $($Manifest.Windows)")
     $lines.Add("")
     $lines.Add((Get-WinForgeText 'O QUE HÁ NESTA PASTA'))
@@ -569,7 +570,7 @@ function Get-WinForgeBackupDrives {
     #>
     param (
         # As unidades a considerar (como as de System.IO.DriveInfo: Name, DriveType, IsReady, VolumeLabel e
-        # AvailableFreeSpace); sem elas, as deste PC. Separado para os testes simularem as unidades.
+        # AvailableFreeSpace); sem elas, as deste PC.
         [object[]]$Drives = $null
     )
 
@@ -800,7 +801,11 @@ function Invoke-WinForgeBackupBeforeFormat {
 
         if ($destination.Missing) {
             Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'A pasta ''{0}'' não existe. Conecte o pendrive ou HD e tente de novo.' "$($destination.Missing)")
-            Exit-WinForgeAction -Result (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'a pasta ''{0}'' não existe' "$($destination.Missing)") -Title $title)
+
+            # A faixa diz o que houve, e o botão abre o backup de novo.
+            $missing = New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'a pasta ''{0}'' não existe' "$($destination.Missing)") -Title $title
+            Exit-WinForgeAction -Result (Set-WinForgeResultView -Result $missing -Headline (Get-WinForgeText 'A pasta não existe') -Note (Get-WinForgeText 'Confira o caminho e tente de novo.') `
+                    -Next "software.backup" -NextLabel (Get-WinForgeText 'Tentar de novo'))
             return
         }
 
@@ -1036,11 +1041,16 @@ function Read-WinForgeBackupFolder {
 
     if ($null -ne $wingetCount -and $wingetCount -gt 0) { $available += "programs" }
 
-    if (@(Get-ChildItem -LiteralPath (Join-Path $Path $names.Drivers) -Filter "*.inf" -Recurse -File -ErrorAction SilentlyContinue).Count -gt 0) { $available += "drivers" }
+    # Contados uma vez, aqui: a lista de "O que restaurar?" usa os mesmos números (Counts), em vez de percorrer de novo a
+    # pasta dos drivers, que num pendrive tem milhares de arquivos.
+    $driverCount = @(Get-ChildItem -LiteralPath (Join-Path $Path $names.Drivers) -Filter "*.inf" -Recurse -File -ErrorAction SilentlyContinue).Count
+    $wifiCount = @(Get-ChildItem -LiteralPath (Join-Path $Path $names.Wifi) -Filter "*.xml" -File -ErrorAction SilentlyContinue).Count
+
+    if ($driverCount -gt 0) { $available += "drivers" }
 
     if (Test-Path -LiteralPath (Join-Path $Path $names.Tweaks) -PathType Leaf) { $available += "tweaks" }
 
-    if (@(Get-ChildItem -LiteralPath (Join-Path $Path $names.Wifi) -Filter "*.xml" -File -ErrorAction SilentlyContinue).Count -gt 0) { $available += "wifi" }
+    if ($wifiCount -gt 0) { $available += "wifi" }
 
     return [PSCustomObject]@{
         Folder          = $Path
@@ -1051,6 +1061,7 @@ function Read-WinForgeBackupFolder {
         Available       = @($available)
         DamagedPrograms = $damagedPrograms
         Complete        = [bool](Get-WinForgeJsonValue -Object $document -Name "Complete" -Default $true)
+        Counts          = [PSCustomObject]@{ Programs = $wingetCount; Drivers = $driverCount; Wifi = $wifiCount }
     }
 }
 
@@ -1173,6 +1184,9 @@ function Get-WinForgeRestoreOptions {
     $names = Get-WinForgeBackupFileNames
     $folder = $Backup.Folder
 
+    # Os números lidos por Read-WinForgeBackupFolder; um backup descrito sem eles é contado aqui.
+    $counts = Get-WinForgeJsonValue -Object $Backup -Name "Counts" -Default $null
+
     return @(
         foreach ($id in @("programs", "drivers", "tweaks", "wifi")) {
             if (@($Backup.Available) -notcontains $id) { continue }
@@ -1185,13 +1199,13 @@ function Get-WinForgeRestoreOptions {
                         @{ Key = $id; Label = (Get-WinForgeText 'Reinstalar os programas'); Description = (Get-WinForgeText 'Precisa do Instalador de Aplicativo, que ainda não está neste Windows'); Selected = $false }
                     }
                     else {
-                        $count = Get-WinForgeWingetExportCount -Path (Join-Path $folder $names.WingetList)
+                        $count = $(if ($null -ne $counts) { $counts.Programs } else { Get-WinForgeWingetExportCount -Path (Join-Path $folder $names.WingetList) })
                         $what = $(if ($null -ne $count) { (Get-WinForgeText 'Reinstala pelo winget {0}' "$(Format-WinForgeCount -Count $count -One (Get-WinForgeText 'programa') -Many (Get-WinForgeText 'programas'))") } else { (Get-WinForgeText 'Reinstala pelo winget os programas da lista') })
                         @{ Key = $id; Label = (Get-WinForgeText 'Reinstalar os programas'); Description = (Get-WinForgeText '{0}; os que não estão no winget ficam em {1}' "$what" "$($names.ProgramsList)"); Selected = $true }
                     }
                 }
                 "drivers" {
-                    $count = @(Get-ChildItem -LiteralPath (Join-Path $folder $names.Drivers) -Filter "*.inf" -Recurse -File -ErrorAction SilentlyContinue).Count
+                    $count = $(if ($null -ne $counts) { [int]$counts.Drivers } else { @(Get-ChildItem -LiteralPath (Join-Path $folder $names.Drivers) -Filter "*.inf" -Recurse -File -ErrorAction SilentlyContinue).Count })
                     $origin = $(if ($OtherModel) { (Get-WinForgeText ' (são de outro modelo de PC)') } else { "" })
                     @{ Key = $id; Label = (Get-WinForgeText 'Instalar os drivers'); Description = (Get-WinForgeText 'Adiciona {0} e instala os que servirem neste PC{1}' "$(Format-WinForgeCount -Count $count -One (Get-WinForgeText 'driver') -Many (Get-WinForgeText 'drivers'))" "$origin"); Selected = (-not $OtherModel) }
                 }
@@ -1199,7 +1213,7 @@ function Get-WinForgeRestoreOptions {
                     @{ Key = $id; Label = (Get-WinForgeText 'Reaplicar os ajustes do WinForge'); Description = (Get-WinForgeText 'Os ajustes que estavam aplicados no PC de origem'); Selected = $true }
                 }
                 "wifi" {
-                    $count = @(Get-ChildItem -LiteralPath (Join-Path $folder $names.Wifi) -Filter "*.xml" -File -ErrorAction SilentlyContinue).Count
+                    $count = $(if ($null -ne $counts) { [int]$counts.Wifi } else { @(Get-ChildItem -LiteralPath (Join-Path $folder $names.Wifi) -Filter "*.xml" -File -ErrorAction SilentlyContinue).Count })
                     @{ Key = $id; Label = (Get-WinForgeText 'Restaurar as redes Wi-Fi'); Description = (Get-WinForgeText 'Recria {0}, com as senhas' "$(Format-WinForgeCount -Count $count -One (Get-WinForgeText 'rede salva') -Many (Get-WinForgeText 'redes salvas'))"); Selected = $true }
                 }
             }
@@ -1488,7 +1502,19 @@ function Restore-WinForgeFromBackup {
             $path = Split-Path -Path $path -Parent
         }
 
-        $backup = Read-WinForgeBackupFolder -Path $path
+        # A pasta que não é um backup (ou que não existe): a frase e o detalhe de antes, e a faixa diz que o backup não foi
+        # aberto, com o motivo e o botão para tentar de novo.
+        try {
+            $backup = Read-WinForgeBackupFolder -Path $path
+        }
+        catch {
+            $why = ([string]$_.Exception.Message).Trim().TrimEnd('.')
+            Write-WinForgeStatus -Type Error -Message (Get-WinForgeText 'Não foi possível restaurar: {0}.' "$why")
+            $notOpened = New-WinForgeResult -Kind Failed -Detail $why -Title $title
+            Exit-WinForgeAction -Result (Set-WinForgeResultView -Result $notOpened -Headline (Get-WinForgeText 'Não foi possível abrir o backup') -Note "$(ConvertTo-WinForgeHeadline -Text $why)." `
+                    -Next "software.restore" -NextLabel (Get-WinForgeText 'Tentar de novo'))
+            return
+        }
 
         Write-WinForgeKeyValue -Label (Get-WinForgeText 'Pasta') -Value $backup.Folder
         Write-WinForgeKeyValue -Label (Get-WinForgeText 'Criado em') -Value $(Format-WinForgeBackupDate -Text $backup.CreatedAt)
@@ -1574,26 +1600,34 @@ function Restore-WinForgeFromBackup {
         $names = Get-WinForgeBackupFileNames
         $results = @()
 
-        foreach ($option in $chosen) {
-            $id = $option.Key
-            $label = $option.Label
-            Write-WinForgeSection -Title $label
+        try {
+            foreach ($option in $chosen) {
+                $id = $option.Key
+                $label = $option.Label
+                Write-WinForgeSection -Title $label
 
-            try {
-                $result = switch ($id) {
-                    "programs" { Restore-WinForgeBackupPrograms -Folder $backup.Folder }
-                    "drivers"  { Restore-WinForgeBackupDrivers -Folder $backup.Folder }
-                    "tweaks"   { Invoke-WinForgeTweakImportFile -Path (Join-Path $backup.Folder $names.Tweaks) -Title $label }
-                    "wifi"     { Restore-WinForgeBackupWifi -Folder $backup.Folder }
+                try {
+                    $result = switch ($id) {
+                        "programs" { Restore-WinForgeBackupPrograms -Folder $backup.Folder }
+                        "drivers"  { Restore-WinForgeBackupDrivers -Folder $backup.Folder }
+                        "tweaks"   { Invoke-WinForgeTweakImportFile -Path (Join-Path $backup.Folder $names.Tweaks) -Title $label }
+                        "wifi"     { Restore-WinForgeBackupWifi -Folder $backup.Folder }
+                    }
                 }
-            }
-            catch {
-                Write-WinForgeStatus -Type Error -Message "${label}: $($_.Exception.Message)"
-                $result = New-WinForgeResult -Kind Failed -Detail $_.Exception.Message
-            }
+                catch {
+                    Write-WinForgeStatus -Type Error -Message "${label}: $($_.Exception.Message)"
+                    $result = New-WinForgeResult -Kind Failed -Detail $_.Exception.Message
+                }
 
-            $result.Etapa = $label
-            $results += $result
+                $result.Etapa = $label
+                $results += $result
+            }
+        }
+        finally {
+            # O que voltou do backup entra no Histórico de mudanças (os ajustes já entram um a um, pela importação), também
+            # quando a restauração para no meio (o Parar, um erro): os itens que já tinham terminado.
+            $back = @($results | Where-Object { $_.Kind -in @("Ok", "Warning") } | ForEach-Object { [string]$_.Etapa })
+            if ($back.Count -gt 0) { [void](Add-WinForgeChange -Action $title -Text (Join-WinForgeList -Items $back)) }
         }
 
         # No console, a tabela junta tudo no fim; na janela, cada item já tem a sua seção no resumo.
@@ -1607,10 +1641,6 @@ function Restore-WinForgeFromBackup {
         $skipped = @($results | Where-Object { $_.Kind -eq "Skipped" })
         $restart = @($results | Where-Object { Test-WinForgeResultFlag -Result $_ -Name "RebootRequired" }).Count -gt 0
         $started = @($results | Where-Object { Test-WinForgeResultFlag -Result $_ -Name "RebootStarted" }).Count -gt 0
-
-        # O que voltou do backup entra no Histórico de mudanças (os ajustes já entram um a um, pela importação).
-        $back = @($results | Where-Object { $_.Kind -in @("Ok", "Warning") } | ForEach-Object { [string]$_.Etapa })
-        if ($back.Count -gt 0) { [void](Add-WinForgeChange -Action $title -Text (Join-WinForgeList -Items $back)) }
 
         # O que fazer ao terminar só vale quando algo voltou.
         if ($failed.Count + $skipped.Count -lt $results.Count) {

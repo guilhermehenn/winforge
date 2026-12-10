@@ -22,7 +22,7 @@ Cuide do seu PC com Windows num lugar só: o WinForge limpa, repara, atualiza e 
 ## Por que o WinForge
 
 - **Tudo num lugar só:** limpeza, reparo do Windows, atualizações, rede, segurança, programas e ajustes, em quatro grupos: Cuidar, Consertar, Proteger e Configurar.
-- **Sem sustos:** o que apaga ou mexe fundo no sistema pergunta antes. Cada ajuste guarda o valor original, e o **Otimizar** começa por um ponto de restauração.
+- **Sem sustos:** o que apaga ou mexe fundo no sistema pergunta antes. Cada ajuste guarda o valor original, e o **Otimizar** cria um ponto de restauração antes de atualizar ou reparar o Windows.
 - **Avisa antes do problema:** um ícone perto do relógio, opcional, avisa quando o disco enche ou dá sinais de falha, a proteção desliga ou falta manutenção.
 - **Usa o próprio Windows:** Windows Update, Microsoft Defender, DISM, SFC, CHKDSK e winget, sem "aceleradores" de outra empresa.
 - **Seus dados ficam no PC:** sem conta e sem telemetria.
@@ -33,7 +33,7 @@ Cuide do seu PC com Windows num lugar só: o WinForge limpa, repara, atualiza e 
 2. Abra o **WinForge-Setup.cmd** e aceite o pedido de Administrador do Windows. O WinForge fica no Menu Iniciar e em **Configurações > Aplicativos**.
 3. Abra o WinForge. No **Início**, a nota de saúde diz como o PC está, e dois botões cuidam do resto:
    - **Verificar o PC** confere o PC em 11 etapas e corrige num clique o que é seguro;
-   - **Otimizar** faz a manutenção completa, em 20 etapas: as perguntas vêm no começo, e depois ele segue sozinho. Pode passar de uma hora.
+   - **Otimizar** tem três níveis: a otimização rápida, em minutos e sem perguntas; a recomendada, para todo mês; e a completa, que também repara o Windows e o disco (pode passar de uma hora). As perguntas vêm no começo, e depois ele segue sozinho.
 
 Prefere sem instalar? Abra o **WinForge.cmd** direto da pasta extraída.
 
@@ -105,7 +105,7 @@ Não. A segurança do WinForge usa o Microsoft Defender do próprio Windows: con
 <details>
 <summary><strong>Mudou algo que eu não queria. Como volto?</strong></summary>
 
-Em **Manutenção > Histórico de mudanças**, cada mudança que tem volta tem o desfazer. Para os ajustes do Windows de uma vez, **Ajustes do Windows > Desfazer ajustes do WinForge**. E o ponto de restauração que o Otimizar cria no começo volta o sistema pela Restauração do Sistema do Windows.
+Em **Manutenção > Histórico de mudanças**, cada mudança que tem volta tem o desfazer. Para os ajustes do Windows de uma vez, **Ajustes do Windows > Desfazer ajustes do WinForge**. E o ponto de restauração que o Otimizar cria (nos níveis recomendado e completo) volta o sistema pela Restauração do Sistema do Windows.
 </details>
 
 <details>

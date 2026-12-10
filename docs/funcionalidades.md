@@ -1,6 +1,6 @@
 # WinForge — mapa de funcionalidades
 
-O mapa do que o WinForge faz na versão 4.5, conferido contra a tabela de navegação do código: cada função, o que ela faz, onde aparece e com quem conversa. No fim, o que fica de fora de propósito, e por quê.
+O mapa do que o WinForge faz na versão 5.0, conferido contra a tabela de navegação do código: cada função, o que ela faz, onde aparece e com quem conversa. No fim, o que fica de fora de propósito, e por quê.
 
 ## Visão geral
 
@@ -8,18 +8,18 @@ O mapa do que o WinForge faz na versão 4.5, conferido contra a tabela de navega
 - **53 ajustes do Windows** em 10 grupos, nas páginas Ajustes do Windows e Personalização. Cada ajuste guarda o valor original, para desfazer.
 - **Duas formas de usar, com as mesmas páginas:** a janela e o menu de texto.
 - **Linha de comando:** `-Action Menu`, `Report`, `Shortcut`, `ScheduledMaintenance` e `Check` (com `-Json`), mais `-Language pt|en|es`.
-- **Três idiomas:** português, inglês e espanhol, seguindo o Windows (5.842 textos traduzidos).
+- **Três idiomas:** português, inglês e espanhol, seguindo o Windows (5.922 textos traduzidos).
 - **A janela:** a barra lateral em quatro grupos (Cuidar, Consertar, Proteger e Configurar), as páginas em listas com o caminho recomendado em destaque, a fonte e os tamanhos do Windows 11, títulos em negrito e o laranja da bigorna do ícone nos botões e destaques. Ela segue o contraste alto e o tamanho do texto do Windows. Cada linha mostra uma frase curta; a inteira fica na dica, no leitor de tela e na busca.
-- **Programa do Windows:** instala pelo WinForge-Setup.cmd, atualiza com um clique e desinstala por Configurações > Aplicativos. Também abre direto da pasta extraída, sem instalar.
+- **Programa do Windows:** instala pelo WinForge-Setup.cmd, numa janela que mostra cada passo, atualiza com um clique e desinstala por Configurações > Aplicativos, também numa janela. Também abre direto da pasta extraída, sem instalar.
 
 ## Os sistemas que ligam tudo
 
 | Sistema | O que faz | Leva a |
 |---|---|---|
-| **Início** | A nota de saúde (a frase, a nota de 0 a 100 com dez traços e os pontos de atenção); "Seu PC", com os cartões Disco do sistema (com a barra de uso), Proteção e Sistema e a linha da última manutenção, do reinício pendente e da bateria; "Histórico neste PC" (o espaço liberado nas manutenções, as manutenções feitas e as mudanças anotadas, só o que já aconteceu); e a faixa "Configuração inicial" (atalho, monitor e manutenção mensal) | A tela de cada assunto. Otimizar e Verificar o PC pelos botões da nota; os números de "Histórico neste PC", ao Histórico de manutenções e ao Histórico de mudanças |
-| **Busca (Ctrl+K)** | Acha os 107 itens, as páginas, os ajustes, a Aparência e a Saúde do PC do Início nos três idiomas, por nome, sinônimo ou o nome em inglês das ferramentas do Windows, e corrige o erro de digitação. Quem busca pelo nome de uma página vê a página e, logo depois, o caminho recomendado dela; cada resultado diz de onde vem ("Ajustes do Windows > Explorador") | O item |
+| **Início** | A nota de saúde (a frase, a nota de 0 a 100 com dez traços e os pontos de atenção); "Seu PC", com os cartões Disco do sistema (com a barra de uso), Proteção e Sistema e a linha da última manutenção (a recomendada ou a completa; a rápida, que não conta como a do mês, entra na frase), do reinício pendente e da bateria; "Histórico neste PC" (o espaço liberado nas manutenções, as manutenções feitas e as mudanças anotadas, só o que já aconteceu); e a faixa "Configuração inicial" (atalho, monitor e manutenção agendada) | A tela de cada assunto. Otimizar e Verificar o PC pelos botões da nota; os números de "Histórico neste PC", ao Histórico de manutenções e ao Histórico de mudanças |
+| **Busca (Ctrl+K)** | Acha os 107 itens, as páginas, os ajustes, a Aparência e a Saúde do PC do Início nos três idiomas, por nome, sinônimo, singular ou plural, ou o nome em inglês das ferramentas do Windows, e corrige o erro de digitação. Quem busca pelo nome de uma página vê a página e, logo depois, o caminho recomendado dela; cada resultado diz de onde vem ("Ajustes do Windows > Explorador") | O item |
 | **Verificar o PC** | 11 etapas: espaço e saúde dos discos, temporários, registro, atalhos, memória, o que abre com o Windows, programas desatualizados (o winget corre junto com as outras etapas, com prazo), suporte e atualizações do Windows (com a pausa do Windows Update), proteção, reinício pendente e telas azuis. Corrige num clique o que é seguro | A tela de cada ponto de atenção; sem o winget, o reparo do Instalador de Aplicativo; com as atualizações pausadas e atrasadas, o Windows Update |
-| **Otimizar** | A manutenção completa, em ordem. No fim, a faixa diz o que aconteceu e qual etapa pede atenção | A tela que roda sozinha a etapa com problema, pelo botão da faixa |
+| **Otimizar** | A manutenção do PC em três níveis, escolhidos no começo: a Rápida (4 etapas, alguns minutos, sem perguntas), a Recomendada (9 etapas, a rotina do mês: proteção, atualizações e limpeza) e a Completa (20 etapas, com o reparo do Windows e do disco e as revisões com você). No fim, a faixa diz o que aconteceu e qual etapa pede atenção | A tela que roda sozinha a etapa com problema, pelo botão da faixa |
 | **Monitor na bandeja** | 11 conferências em segundo plano: espaço, reinício, manutenção, proteção, suporte do Windows, programas, dados online, saúde do disco, teste de memória, telas azuis e versão nova do WinForge. Cada aviso tem uma ação | A tela do aviso |
 | **Manutenção agendada** | Uma limpeza leve e um relatório todo mês, sem abrir o WinForge | — |
 | **Histórico de mudanças** | O que o WinForge mudou no PC, com o desfazer onde há volta | O desfazer |
@@ -42,12 +42,12 @@ _Cuide do PC e volte atrás se algo der errado._
 
 | Item | O que faz | Grupo | Administrador |
 |---|---|---|---|
-| Otimizar | A manutenção completa do PC, em ordem; pode levar mais de uma hora | Cuidar do PC | Sim |
+| Otimizar | A manutenção do PC em três níveis: rápida, recomendada (a do mês) ou completa (pode passar de uma hora) | Cuidar do PC | Sim |
 | Verificar o PC | Confere o PC em uma passada e corrige, num clique, o que é seguro | Cuidar do PC | Sim |
 | Manutenção agendada | Uma limpeza leve e um relatório todo mês, sem você abrir o WinForge | Cuidar do PC | Sim |
-| Histórico de manutenções (pelo cartão Última manutenção e pela busca) | A última manutenção, o que pediu atenção nela e a variação de espaço das anteriores | Cuidar do PC | — |
+| Histórico de manutenções (pelo cartão Última manutenção e pela busca) | A última manutenção, o que pediu atenção nela (e, se houve, a otimização rápida feita depois dela) e a variação de espaço das anteriores | Cuidar do PC | — |
 | Agendador de Tarefas ↗ (só pela busca) | Abre o Agendador de Tarefas do Windows, onde a tarefa do WinForge aparece | Cuidar do PC | — |
-| Criar ponto de restauração | Guarda o estado do Windows de agora, para voltar a ele depois | Se algo der errado | Sim |
+| Criar ponto de restauração | Guarda o estado do Windows de agora, para voltar a ele depois; ligar a Proteção do Sistema para isso entra no Histórico de mudanças | Se algo der errado | Sim |
 | Histórico de mudanças | O que o WinForge mudou no PC; desfaça o que tiver volta | Se algo der errado | — |
 | Restauração do Sistema ↗ | Abre a janela do Windows que volta o PC a um ponto de restauração | Se algo der errado | — |
 
@@ -66,7 +66,7 @@ _Veja como o PC está antes de mexer em qualquer coisa._
 | Saúde da bateria | Capacidade de hoje comparada à de fábrica, ciclos de carga e carga atual | Hardware | — |
 | Teste de memória | Testa a memória (RAM) no próximo reinício; o resultado aparece depois | Hardware | Sim |
 | Eventos críticos (7 dias) | Quedas de energia, tela azul, erros de disco e de hardware | Funcionamento do Windows | — |
-| Telas azuis | As telas azuis dos últimos 90 dias, com a causa provável e o que fazer | Funcionamento do Windows | — |
+| Telas azuis | As telas azuis (ou pretas) dos últimos 90 dias, com a causa provável e o que fazer | Funcionamento do Windows | — |
 | Reinício pendente | O que está esperando um reinício, se ele é mesmo necessário, e reiniciar quando quiser | Funcionamento do Windows | — |
 | Tempo ligado e energia | Quanto tempo o PC está ligado, Inicialização Rápida e hibernação; ligado há uma semana ou mais, oferece reiniciar | Funcionamento do Windows | — |
 | Monitor de Confiabilidade ↗ | Abre o histórico de falhas do Windows | Ferramentas do Windows | — |
@@ -97,7 +97,7 @@ _Libere espaço, do mais seguro ao mais profundo._
 | Analisar uso de espaço | Mostra o que a limpeza libera, as maiores pastas do perfil e os arquivos grandes do sistema | Liberar espaço | — |
 | Limpeza personalizada | Você marca numa lista, com o tamanho de cada item: temporários, caches, despejos de falhas, Lixeira | Liberar espaço | Sim |
 | Esvaziar a Lixeira | Remove em definitivo o que está na Lixeira, de todas as unidades | Liberar espaço | — |
-| Limpar a pasta Downloads | Você vê uma prévia, filtra por idade e escolhe entre a Lixeira e a exclusão | Liberar espaço | — |
+| Limpar a pasta Downloads | Você vê uma prévia, filtra por idade e escolhe entre a Lixeira e a exclusão; o que sai fica no Histórico de mudanças | Liberar espaço | — |
 | Configurações de armazenamento ↗ | Abre Armazenamento, nas Configurações do Windows, onde ficam os arquivos temporários e o Sensor de Armazenamento | Liberar espaço | — |
 | Remover atalhos quebrados | Atalhos que apontam para o que não existe mais; eles vão para a Lixeira | Arrumar o que sobrou | — |
 | Encontrar arquivos duplicados | Arquivos iguais (mesmo conteúdo) numa pasta; você escolhe o que vai para a Lixeira | Arrumar o que sobrou | — |
@@ -115,7 +115,7 @@ _Deixe o PC mais leve agora e veja o que está pesando._
 | Acelerar agora | Libera memória e apaga os seus temporários, num clique; o efeito na memória é passageiro | Deixar o PC mais leve | — |
 | Programas pesando agora | O que mais usa o processador e a memória neste momento; você pode fechar o que quiser | Deixar o PC mais leve | — |
 | Liberar memória | Tira da memória o que os programas abertos ocupam; ajuda antes de abrir algo pesado | Deixar o PC mais leve | — |
-| Gerenciar inicialização | O que abre junto com o Windows; desligar o que não precisa deixa o PC leve desde o início | Para o PC continuar leve | — |
+| Gerenciar inicialização | O que abre junto com o Windows; desligar o que não precisa deixa o PC leve desde o início. O número do que abre é o do Gerenciador de Tarefas e do Verificar o PC; as tarefas agendadas vêm à parte | Para o PC continuar leve | — |
 | Gerenciador de Tarefas ↗ | Abre o Gerenciador de Tarefas do Windows; os gráficos de uso ficam na aba Desempenho | Para o PC continuar leve | — |
 
 ### Reparo
@@ -188,7 +188,7 @@ _Do mais simples ao que mexe mais: ver, testar, medir e consertar a conexão. Na
 
 ### Ajustes do Windows
 
-_Mudanças reversíveis, com backup do valor original. Na janela, o alto da página tem Aplicar ajustes recomendados, Mais opções (as outras ações) e Atualizar estado; abaixo, o resumo diz quantos recomendados estão em uso (e leva a aplicá-los) e quantos ajustes da página o WinForge mudou (e leva ao Histórico de mudanças). Cada chave muda o ajuste na própria linha. As teclas do idioma e as notificações ficam como linhas no grupo Notificações e teclado. Com o WinForge aberto com a conta de outro Administrador, os ajustes do perfil do usuário ficam de fora, e o resumo diz isso._
+_Mudanças reversíveis, com backup do valor original. Na janela, o alto da página tem Aplicar ajustes recomendados, Mais opções (as outras ações) e Atualizar estado; abaixo, o resumo diz quantos recomendados estão em uso (e leva a aplicá-los) e quantos ajustes da página o WinForge mudou (e leva ao Histórico de mudanças). Cada chave muda o ajuste na própria linha. As teclas do idioma e as notificações ficam como linhas no grupo Notificações e teclado. Com o WinForge aberto com a conta de outro Administrador, os ajustes do perfil do usuário ficam de fora, e o resumo e o relatório dizem isso._
 
 | Item | O que faz | Grupo | Administrador |
 |---|---|---|---|
@@ -203,7 +203,7 @@ _Mudanças reversíveis, com backup do valor original. Na janela, o alto da pág
 
 ### Personalização
 
-_O visual do Windows: barra de tarefas, área de trabalho, cores e tela de bloqueio. Na janela, o resumo do alto diz quantos ajustes da página o WinForge mudou, cada chave muda o ajuste na própria linha, e a cor de destaque e a tela de bloqueio ficam como linhas nos grupos Cores e transparência e Tela de bloqueio._
+_O visual do Windows: barra de tarefas, área de trabalho, cores e tela de bloqueio. Na janela, o resumo do alto diz quantos ajustes da página o WinForge mudou, cada chave muda o ajuste na própria linha, e a cor de destaque e a tela de bloqueio ficam como linhas nos grupos Cores e transparência e Tela de bloqueio. Quando uma chave reinicia o Explorador e o Windows não o abre de novo, a tela diz como trazê-lo de volta._
 
 | Item | O que faz | Grupo | Administrador |
 |---|---|---|---|
@@ -213,7 +213,7 @@ _O visual do Windows: barra de tarefas, área de trabalho, cores e tela de bloqu
 
 ### Sobre o WinForge
 
-_A versão, o suporte e as preferências do WinForge. No alto, o resumo diz a versão (e se há uma mais nova, pelo que a última consulta viu), o atalho e a instalação._
+_A versão, o suporte e as preferências do WinForge. No alto, o resumo diz a versão (e se há uma mais nova, pelo que a última consulta viu), o atalho e a instalação. Quando a consulta ao GitHub, o download da versão nova, os dados online ou o pacote de suporte não dão certo, a faixa oferece "Tentar de novo"._
 
 | Item | O que faz | Grupo | Administrador |
 |---|---|---|---|
@@ -251,7 +251,7 @@ Onde cada sinal aparece além da própria tela (✓ = aparece).
 | Exclusões do antivírus arriscadas | Auditoria de segurança | — | — | — | — | ✓ |
 
 **O que entra no Histórico de mudanças:**
-- os ajustes do Windows (com desfazer);
+- os ajustes do Windows (com desfazer; também o que já tinha mudado quando um ajuste é parado no meio);
 - os programas marcados para ficar na versão atual e os que voltam a atualizar (com desfazer);
 - o DNS (com desfazer);
 - os itens que abrem com o Windows (com desfazer);
@@ -259,12 +259,13 @@ Onde cada sinal aparece além da própria tela (✓ = aparece).
 - a limpeza do registro (com desfazer);
 - as teclas que trocam o idioma do teclado (com desfazer);
 - o que sobrou de programas desinstalados, tirado da inicialização (sem desfazer);
-- os atalhos quebrados, os arquivos duplicados e os restos de programas;
-- os aplicativos do Windows removidos e os programas instalados, atualizados e desinstalados;
+- os atalhos quebrados, os arquivos duplicados, os restos de programas e o que sai da pasta Downloads (para a Lixeira ou em definitivo);
+- os aplicativos do Windows removidos e os programas instalados (também a ferramenta do fabricante, em Atualizações), atualizados e desinstalados; os removidos, instalados e atualizados também quando a lista para no meio (os desinstalados, só depois da conferência da lista do winget);
 - as atualizações do Windows e a correção do Windows Update, e os drivers;
-- o monitor na bandeja e a chave do BitLocker criada;
+- o monitor na bandeja, a chave do BitLocker criada e a Proteção do Sistema ligada para criar um ponto de restauração;
 - o Instalador de Aplicativo registrado de novo, a fila de impressão esvaziada ou o Spooler reiniciado (ou ligado) e o relógio acertado;
-- o reparo de rede, a manutenção agendada, o CHKDSK que corrigiu ou agendou o reparo e o que voltou de um backup.
+- o reparo de rede, a manutenção agendada, o CHKDSK que corrigiu ou agendou o reparo (pelo Reparo ou no fim do Otimizar) e o que voltou de um backup (também quando a restauração para no meio);
+- o próprio desfazer ("Desfeito").
 
 ## O que fica de fora, de propósito
 
