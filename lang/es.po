@@ -6699,7 +6699,7 @@ msgstr "opcional"
 msgid "Quais drivers instalar?"
 msgstr "¿Qué controladores instalar?"
 
-#: modules/Drivers.psm1:132 modules/Drivers.psm1:143 modules/SetupWindow.psm1:169 modules/Software.psm1:3077
+#: modules/Drivers.psm1:132 modules/Drivers.psm1:143 modules/SetupWindow.psm1:172 modules/Software.psm1:3077
 msgid "Instalar"
 msgstr "Instalar"
 
@@ -6937,7 +6937,7 @@ msgstr "Instalar {0}"
 msgid "para {0}"
 msgstr "para {0}"
 
-#: modules/Drivers.psm1:401 modules/Performance.psm1:1403 modules/SetupWindow.psm1:269
+#: modules/Drivers.psm1:401 modules/Performance.psm1:1403 modules/SetupWindow.psm1:272
 msgid "Concluir"
 msgstr "Terminar"
 
@@ -7277,7 +7277,7 @@ msgstr "compilación {0}"
 msgid "Faltam atualizações de segurança do Windows"
 msgstr "Faltan actualizaciones de seguridad de Windows"
 
-#: modules/Home.psm1:520 modules/Home.psm1:894 modules/Home.psm1:897 modules/SetupWindow.psm1:151
+#: modules/Home.psm1:520 modules/Home.psm1:894 modules/Home.psm1:897 modules/SetupWindow.psm1:154
 msgid "Atualizar"
 msgstr "Actualizar"
 
@@ -7640,7 +7640,7 @@ msgstr "la versión nueva no tiene el instalador (WinForge.Setup.ps1)"
 msgid "trocar os arquivos desta pasta pede o Administrador, e o pedido do Windows foi recusado"
 msgstr "reemplazar los archivos de esta carpeta requiere Administrador, y se rechazó el aviso de Windows"
 
-#: modules/Install.psm1:876 modules/SetupWindow.psm1:250
+#: modules/Install.psm1:876 modules/SetupWindow.psm1:253
 msgid "WinForge atualizado"
 msgstr "WinForge actualizado"
 
@@ -13475,7 +13475,7 @@ msgstr "{0} procesos"
 msgid "Marque os programas que devem ser fechados"
 msgstr "Marca los programas que deben cerrarse"
 
-#: modules/Performance.psm1:1420 modules/Performance.psm1:1429 modules/Performance.psm1:1431 modules/SetupWindow.psm1:246
+#: modules/Performance.psm1:1420 modules/Performance.psm1:1429 modules/Performance.psm1:1431 modules/SetupWindow.psm1:249
 msgid "Fechar"
 msgstr "Cerrar"
 
@@ -18069,224 +18069,224 @@ msgstr "Guardar la clave"
 
 #. {0} = "$Build"
 #. {0} = "$(Get-WinForgeBuild)"
-#: modules/SetupWindow.psm1:80 WinForge.Gui.ps1:7333
+#: modules/SetupWindow.psm1:83 WinForge.Gui.ps1:7333
 msgid "Versão {0}"
 msgstr "Versión {0}"
 
-#: modules/SetupWindow.psm1:109
+#: modules/SetupWindow.psm1:112
 msgid "Arquivos do programa"
 msgstr "Archivos del programa"
 
-#: modules/SetupWindow.psm1:110
+#: modules/SetupWindow.psm1:113
 msgid "Configurações > Aplicativos"
 msgstr "Configuración > Aplicaciones"
 
-#: modules/SetupWindow.psm1:112
+#: modules/SetupWindow.psm1:115
 msgid "Monitor e manutenção agendada"
 msgstr "Monitor y mantenimiento programado"
 
-#: modules/SetupWindow.psm1:149
+#: modules/SetupWindow.psm1:152
 msgid "Atualizar o WinForge"
 msgstr "Actualizar WinForge"
 
 #. {0} = "$Current" | {1} = "$Build"
-#: modules/SetupWindow.psm1:150
+#: modules/SetupWindow.psm1:153
 msgid "Da versão {0} para a {1}. Os dados e os ajustes do WinForge continuam."
 msgstr "De la versión {0} a la {1}. Los datos y los ajustes de WinForge se mantienen."
 
-#: modules/SetupWindow.psm1:154
+#: modules/SetupWindow.psm1:157
 msgid "Reinstalar o WinForge"
 msgstr "Reinstalar WinForge"
 
 #. {0} = "$Build"
-#: modules/SetupWindow.psm1:155
+#: modules/SetupWindow.psm1:158
 msgid "A versão {0} já está instalada. Instalar de novo troca os arquivos do programa pelos desta pasta; os dados e os ajustes continuam."
 msgstr "La versión {0} ya está instalada. Instalar de nuevo cambia los archivos del programa por los de esta carpeta; los datos y los ajustes se mantienen."
 
-#: modules/SetupWindow.psm1:156
+#: modules/SetupWindow.psm1:159
 msgid "Reinstalar"
 msgstr "Reinstalar"
 
-#: modules/SetupWindow.psm1:159
+#: modules/SetupWindow.psm1:162
 msgid "Instalar uma versão anterior"
 msgstr "Instalar una versión anterior"
 
 #. {0} = "$Build"
-#: modules/SetupWindow.psm1:160
+#: modules/SetupWindow.psm1:163
 msgid "Esta pasta tem a versão {0}."
 msgstr "Esta carpeta tiene la versión {0}."
 
 #. {0} = "$Current"
 #. {0} = "$current"
-#: modules/SetupWindow.psm1:161 WinForge.Setup.ps1:625
+#: modules/SetupWindow.psm1:164 WinForge.Setup.ps1:630
 msgid "A pasta já tem uma versão mais nova ({0})."
 msgstr "La carpeta ya tiene una versión más nueva ({0})."
 
 #. {0} = "$Build"
-#: modules/SetupWindow.psm1:162
+#: modules/SetupWindow.psm1:165
 msgid "Instalar a {0} mesmo assim"
 msgstr "Instalar la {0} de todos modos"
 
-#: modules/SetupWindow.psm1:167 WinForge.Setup.ps1:617
+#: modules/SetupWindow.psm1:170 WinForge.Setup.ps1:622
 msgid "Instalar o WinForge"
 msgstr "Instalar WinForge"
 
-#: modules/SetupWindow.psm1:168
+#: modules/SetupWindow.psm1:171
 msgid "Ele fica no Menu Iniciar e em Configurações > Aplicativos, de onde também se desinstala."
 msgstr "Queda en el menú Inicio y en Configuración > Aplicaciones, desde donde también se desinstala."
 
-#: modules/SetupWindow.psm1:170
+#: modules/SetupWindow.psm1:173
 msgid "Criar um atalho na Área de Trabalho"
 msgstr "Crear un acceso directo en el escritorio"
 
-#: modules/SetupWindow.psm1:186
+#: modules/SetupWindow.psm1:189
 msgid "Continua sozinho assim que o WinForge fechar."
 msgstr "Sigue solo en cuanto WinForge se cierre."
 
-#: modules/SetupWindow.psm1:187 WinForge.Setup.ps1:471
+#: modules/SetupWindow.psm1:190 WinForge.Setup.ps1:476
 msgid "O WinForge está aberto. Feche a janela (ou o menu) do WinForge para continuar."
 msgstr "WinForge está abierto. Cierra la ventana (o el menú) de WinForge para continuar."
 
-#: modules/SetupWindow.psm1:201 modules/SetupWindow.psm1:374
+#: modules/SetupWindow.psm1:204 modules/SetupWindow.psm1:377
 msgid "Atualizando o WinForge"
 msgstr "Actualizando WinForge"
 
-#: modules/SetupWindow.psm1:202
+#: modules/SetupWindow.psm1:205
 msgid "Reinstalando o WinForge"
 msgstr "Reinstalando WinForge"
 
-#: modules/SetupWindow.psm1:203
+#: modules/SetupWindow.psm1:206
 msgid "Instalando o WinForge"
 msgstr "Instalando WinForge"
 
-#: modules/SetupWindow.psm1:233
+#: modules/SetupWindow.psm1:236
 msgid "Não foi possível atualizar"
 msgstr "No se pudo actualizar"
 
-#: modules/SetupWindow.psm1:233 modules/WindowsUpdate.psm1:1574
+#: modules/SetupWindow.psm1:236 modules/WindowsUpdate.psm1:1574
 msgid "Não foi possível instalar"
 msgstr "No se pudo instalar"
 
 #. {0} = "$($Outcome.BackupFolder)"
-#: modules/SetupWindow.psm1:241
+#: modules/SetupWindow.psm1:244
 msgid "Alguns arquivos não voltaram sozinhos. A cópia dos arquivos anteriores está em {0}."
 msgstr "Algunos archivos no volvieron solos. La copia de los archivos anteriores está en {0}."
 
 #. {0} = "$Current"
-#: modules/SetupWindow.psm1:242
+#: modules/SetupWindow.psm1:245
 msgid "Nada mudou: o WinForge continua na versão {0}."
 msgstr "No cambió nada: WinForge sigue en la versión {0}."
 
-#: modules/SetupWindow.psm1:251
+#: modules/SetupWindow.psm1:254
 msgid "WinForge reinstalado"
 msgstr "WinForge reinstalado"
 
-#: modules/SetupWindow.psm1:252
+#: modules/SetupWindow.psm1:255
 msgid "WinForge instalado"
 msgstr "WinForge instalado"
 
 #. {0} = "$Build"
-#: modules/SetupWindow.psm1:255
+#: modules/SetupWindow.psm1:258
 msgid "Agora na versão {0}."
 msgstr "Ahora en la versión {0}."
 
-#: modules/SetupWindow.psm1:255
+#: modules/SetupWindow.psm1:258
 msgid "Ele está no Menu Iniciar e em Configurações > Aplicativos."
 msgstr "Está en el menú Inicio y en Configuración > Aplicaciones."
 
 #. {0} = "$Source"
-#: modules/SetupWindow.psm1:259 WinForge.Setup.ps1:663
+#: modules/SetupWindow.psm1:262 WinForge.Setup.ps1:668
 msgid "A pasta extraída do zip já pode ser apagada: {0}"
 msgstr "La carpeta extraída del zip ya se puede borrar: {0}"
 
-#: modules/SetupWindow.psm1:268
+#: modules/SetupWindow.psm1:271
 msgid "Abrir o WinForge agora"
 msgstr "Abrir WinForge ahora"
 
-#: modules/SetupWindow.psm1:281 WinForge.Setup.ps1:515 WinForge.Setup.ps1:525
+#: modules/SetupWindow.psm1:284 WinForge.Setup.ps1:520 WinForge.Setup.ps1:530
 msgid "Desinstalar o WinForge"
 msgstr "Desinstalar WinForge"
 
-#: modules/SetupWindow.psm1:282
+#: modules/SetupWindow.psm1:285
 msgid "Os arquivos do programa, os atalhos, o monitor na bandeja e a manutenção agendada saem deste PC."
 msgstr "Los archivos del programa, los accesos directos, el monitor en la bandeja y el mantenimiento programado salen de este PC."
 
-#: modules/SetupWindow.psm1:284 WinForge.Setup.ps1:535
+#: modules/SetupWindow.psm1:287 WinForge.Setup.ps1:540
 msgid "Os ajustes do Windows que o WinForge aplicou continuam. Para voltar ao que era antes, use Ajustes do Windows > Desfazer ajustes do WinForge antes de desinstalar."
 msgstr "Los ajustes de Windows que WinForge aplicó se mantienen. Para volver a como estaba antes, usa Ajustes de Windows > Deshacer ajustes de WinForge antes de desinstalar."
 
-#: modules/SetupWindow.psm1:285
+#: modules/SetupWindow.psm1:288
 msgid "Apagar também os dados do WinForge"
 msgstr "Borrar también los datos de WinForge"
 
 #. {0} = "$DataFolder"
-#: modules/SetupWindow.psm1:285
+#: modules/SetupWindow.psm1:288
 msgid "Históricos, relatórios, logs e backups em {0}"
 msgstr "Historiales, informes, registros y copias de seguridad en {0}"
 
-#: modules/SetupWindow.psm1:286 modules/SetupWindow.psm1:337 modules/Software.psm1:3525 modules/Software.psm1:3539
+#: modules/SetupWindow.psm1:289 modules/SetupWindow.psm1:340 modules/Software.psm1:3525 modules/Software.psm1:3539
 msgid "Desinstalar"
 msgstr "Desinstalar"
 
-#: modules/SetupWindow.psm1:293
+#: modules/SetupWindow.psm1:296
 msgid "Desinstalando o WinForge"
 msgstr "Desinstalando WinForge"
 
-#: modules/SetupWindow.psm1:309
+#: modules/SetupWindow.psm1:312
 msgid "WinForge desinstalado"
 msgstr "WinForge desinstalado"
 
-#: modules/SetupWindow.psm1:313
+#: modules/SetupWindow.psm1:316
 msgid "Desinstalado em parte"
 msgstr "Desinstalado en parte"
 
-#: modules/SetupWindow.psm1:313
+#: modules/SetupWindow.psm1:316
 msgid "O que não saiu está na lista."
 msgstr "Lo que no salió está en la lista."
 
-#: modules/SetupWindow.psm1:322
+#: modules/SetupWindow.psm1:325
 msgid "Nada para desinstalar"
 msgstr "Nada que desinstalar"
 
 #. {0} = "$Root"
-#: modules/SetupWindow.psm1:322 WinForge.Setup.ps1:528
+#: modules/SetupWindow.psm1:325 WinForge.Setup.ps1:533
 msgid "Não há um WinForge nesta pasta: {0}"
 msgstr "No hay un WinForge en esta carpeta: {0}"
 
-#: modules/SetupWindow.psm1:334
+#: modules/SetupWindow.psm1:337
 msgid "O WinForge já está instalado"
 msgstr "WinForge ya está instalado"
 
-#: modules/SetupWindow.psm1:335
+#: modules/SetupWindow.psm1:338
 msgid "Para atualizar, use Sobre o WinForge > Verificar nova versão."
 msgstr "Para actualizar, usa Acerca de WinForge > Buscar una versión nueva."
 
-#: modules/SetupWindow.psm1:348 WinForge.Setup.ps1:396
+#: modules/SetupWindow.psm1:351 WinForge.Setup.ps1:401
 msgid "Desinstalar o WinForge pede a permissão de Administrador, e o pedido do Windows foi recusado."
 msgstr "Desinstalar WinForge requiere el permiso de Administrador, y se rechazó el aviso de Windows."
 
-#: modules/SetupWindow.psm1:348 WinForge.Setup.ps1:396
+#: modules/SetupWindow.psm1:351 WinForge.Setup.ps1:401
 msgid "Instalar o WinForge pede a permissão de Administrador, e o pedido do Windows foi recusado."
 msgstr "Instalar WinForge requiere el permiso de Administrador, y se rechazó el aviso de Windows."
 
-#: modules/SetupWindow.psm1:350
+#: modules/SetupWindow.psm1:353
 msgid "Precisa do Administrador"
 msgstr "Se necesita el Administrador"
 
-#: modules/SetupWindow.psm1:351
+#: modules/SetupWindow.psm1:354
 msgid "Pedir de novo"
 msgstr "Pedir de nuevo"
 
-#: modules/SetupWindow.psm1:362
+#: modules/SetupWindow.psm1:365
 msgid "O instalador encontrou um erro"
 msgstr "El instalador encontró un error"
 
 #. {0} = "$To"
-#: modules/SetupWindow.psm1:372
+#: modules/SetupWindow.psm1:375
 msgid "Para a versão {0}. Ele abre de novo sozinho em instantes."
 msgstr "A la versión {0}. Se abre de nuevo solo en unos instantes."
 
-#: modules/SetupWindow.psm1:372
+#: modules/SetupWindow.psm1:375
 msgid "Ele abre de novo sozinho em instantes."
 msgstr "Se abre de nuevo solo en unos instantes."
 
@@ -24343,7 +24343,7 @@ msgstr "Texto: {0}"
 msgid "Texto: não foi gravado ({0})"
 msgstr "Texto: no se guardó ({0})"
 
-#: WinForge.Console.ps1:214 WinForge.Console.ps1:277 WinForge.Setup.ps1:390
+#: WinForge.Console.ps1:214 WinForge.Console.ps1:277 WinForge.Setup.ps1:395
 msgid "Pressione qualquer tecla para fechar..."
 msgstr "Presiona cualquier tecla para cerrar..."
 
@@ -25022,89 +25022,89 @@ msgstr "Sin Administrador · WinForge vuelve a pedirlo cuando una acción lo nec
 msgid "os dados da atualização vieram incompletos"
 msgstr "los datos de la actualización llegaron incompletos"
 
-#: WinForge.Setup.ps1:473
+#: WinForge.Setup.ps1:478
 msgid "Já fechou?"
 msgstr "¿Ya lo cerraste?"
 
-#: WinForge.Setup.ps1:538 WinForge.Setup.ps1:736
+#: WinForge.Setup.ps1:543 WinForge.Setup.ps1:741
 msgid "Desinstalar o WinForge?"
 msgstr "¿Desinstalar WinForge?"
 
-#: WinForge.Setup.ps1:539 WinForge.Setup.ps1:546
+#: WinForge.Setup.ps1:544 WinForge.Setup.ps1:551
 msgid "Nada foi desinstalado."
 msgstr "No se desinstaló nada."
 
 #. {0} = "$data"
-#: WinForge.Setup.ps1:543
+#: WinForge.Setup.ps1:548
 msgid "Apagar também os dados do WinForge (históricos, relatórios, logs e backups em {0})?"
 msgstr "¿Borrar también los datos de WinForge (historiales, informes, registros y copias de seguridad en {0})?"
 
-#: WinForge.Setup.ps1:550
+#: WinForge.Setup.ps1:555
 msgid "Desinstalando..."
 msgstr "Desinstalando..."
 
-#: WinForge.Setup.ps1:560
+#: WinForge.Setup.ps1:565
 msgid "WinForge desinstalado."
 msgstr "WinForge desinstalado."
 
-#: WinForge.Setup.ps1:564
+#: WinForge.Setup.ps1:569
 msgid "O WinForge foi desinstalado em parte; o que ficou está acima."
 msgstr "WinForge se desinstaló en parte; lo que quedó está arriba."
 
-#: WinForge.Setup.ps1:621
+#: WinForge.Setup.ps1:626
 msgid "Instalada agora"
 msgstr "Instalada ahora"
 
 #. {0} = "$build"
-#: WinForge.Setup.ps1:626
+#: WinForge.Setup.ps1:631
 msgid "Instalar a versão {0} por cima mesmo assim?"
 msgstr "¿Instalar la versión {0} encima de todos modos?"
 
 #. {0} = "$build"
-#: WinForge.Setup.ps1:629
+#: WinForge.Setup.ps1:634
 msgid "Atualizar o WinForge para a versão {0}?"
 msgstr "¿Actualizar WinForge a la versión {0}?"
 
-#: WinForge.Setup.ps1:632
+#: WinForge.Setup.ps1:637
 msgid "Instalar o WinForge?"
 msgstr "¿Instalar WinForge?"
 
-#: WinForge.Setup.ps1:636 WinForge.Setup.ps1:643
+#: WinForge.Setup.ps1:641 WinForge.Setup.ps1:648
 msgid "Nada foi instalado."
 msgstr "No se instaló nada."
 
-#: WinForge.Setup.ps1:640
+#: WinForge.Setup.ps1:645
 msgid "Criar também um atalho na Área de Trabalho?"
 msgstr "¿Crear también un acceso directo en el escritorio?"
 
-#: WinForge.Setup.ps1:647
+#: WinForge.Setup.ps1:652
 msgid "Copiando os arquivos..."
 msgstr "Copiando los archivos..."
 
 #. {0} = "$build"
-#: WinForge.Setup.ps1:659
+#: WinForge.Setup.ps1:664
 msgid "WinForge atualizado para a versão {0}."
 msgstr "WinForge actualizado a la versión {0}."
 
 #. {0} = "$Root"
-#: WinForge.Setup.ps1:659
+#: WinForge.Setup.ps1:664
 msgid "WinForge instalado em {0}."
 msgstr "WinForge instalado en {0}."
 
-#: WinForge.Setup.ps1:660
+#: WinForge.Setup.ps1:665
 msgid "Ele está no Menu Iniciar e em Configurações > Aplicativos, de onde também se desinstala."
 msgstr "Está en el menú Inicio y en Configuración > Aplicaciones, desde donde también se desinstala."
 
-#: WinForge.Setup.ps1:668
+#: WinForge.Setup.ps1:673
 msgid "Abrir o WinForge agora?"
 msgstr "¿Abrir WinForge ahora?"
 
-#: WinForge.Setup.ps1:734
+#: WinForge.Setup.ps1:739
 msgid "O WinForge já está instalado nesta pasta. Para atualizar, use Sobre o WinForge > Verificar nova versão."
 msgstr "WinForge ya está instalado en esta carpeta. Para actualizar, usa Acerca de WinForge > Buscar una versión nueva."
 
 #. {0} = "$(ConvertTo-WinForgeReadableError -Text $_.Exception.Message)"
-#: WinForge.Setup.ps1:763
+#: WinForge.Setup.ps1:768
 msgid "O instalador encontrou um erro: {0}"
 msgstr "El instalador encontró un error: {0}"
 

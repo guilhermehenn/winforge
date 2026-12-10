@@ -11,6 +11,9 @@
 #   thread dele e só troca a tela (Show-WinForgeSetupScreen) e espera a resposta (Wait-WinForgeSetupAnswer). Se a janela
 #   não abre (sem WPF, ou um erro ao montá-la), quem chama segue no console.
 
+# Por que a última janela não abriu (Get-WinForgeSetupWindowFailure).
+$script:WinForgeSetupWindowFailure = ""
+
 # ---------------------------------------------------------------------------
 # Telas
 # ---------------------------------------------------------------------------
@@ -609,13 +612,23 @@ $script:WinForgeSetupWindowUi = {
         [xml]$xaml = [string]$Context.Xaml
         $window = [System.Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
 
+        # Um recurso vai ao WPF como o objeto de verdade, como em Set-GuiResource (WinForge.Gui.ps1): pelo indexador, o
+        # PowerShell entregaria o embrulho (PSObject) de um objeto criado pelo New-Object, e o WPF o recusa ao aplicar o
+        # recurso ("'#FF171A1C' is not a valid value for property 'Background'"), e a janela não abre.
+        $setResource = {
+            param ([string]$Key, $Value)
+
+            if ($null -ne $Value) { $Value = $Value.psobject.BaseObject }
+            $window.Resources[$Key] = $Value
+        }
+
         foreach ($key in @($Context.Brushes.Keys)) {
             $brush = New-Object System.Windows.Media.SolidColorBrush ([System.Windows.Media.ColorConverter]::ConvertFromString([string]$Context.Brushes[$key]))
             $brush.Freeze()
-            $window.Resources[$key] = $brush
+            & $setResource $key $brush
         }
 
-        foreach ($key in @($Context.Sizes.Keys)) { $window.Resources[$key] = [double]$Context.Sizes[$key] }
+        foreach ($key in @($Context.Sizes.Keys)) { & $setResource $key ([double]$Context.Sizes[$key]) }
 
         # A fonte da janela principal: a Segoe UI Variable do Windows 11, quando o WPF a tem com o peso de verdade (um peso
         # que o WPF engrossasse sozinho ficaria borrado); senão, a Segoe UI.
@@ -628,7 +641,7 @@ $script:WinForgeSetupWindowUi = {
 
                     foreach ($face in $family.GetTypefaces()) {
                         if ($face.Weight -eq $faces[$key][1] -and $face.Style -eq [System.Windows.FontStyles]::Normal -and -not $face.IsBoldSimulated) {
-                            $window.Resources[$key] = New-Object System.Windows.Media.FontFamily ($faces[$key][0])
+                            & $setResource $key (New-Object System.Windows.Media.FontFamily ($faces[$key][0]))
                             break
                         }
                     }
@@ -989,6 +1002,7 @@ function Start-WinForgeSetupWindow {
     )
 
     $session = $null
+    $script:WinForgeSetupWindowFailure = ""
 
     try {
         if (-not (Test-Path -LiteralPath $XamlPath -PathType Leaf)) { throw "SetupWindow.xaml: $XamlPath" }
@@ -1052,7 +1066,8 @@ function Start-WinForgeSetupWindow {
         $session = [PSCustomObject]@{ Sync = $sync; PowerShell = $shell; Runspace = $runspace; Handle = $shell.BeginInvoke() }
     }
     catch {
-        Write-Verbose "Janela do instalador: $($_.Exception.Message)"
+        $script:WinForgeSetupWindowFailure = [string]$_.Exception.Message
+        Write-Verbose "Janela do instalador: $($script:WinForgeSetupWindowFailure)"
         if ($null -ne $session) { Close-WinForgeSetupWindow -Session $session }
         return $null
     }
@@ -1067,9 +1082,16 @@ function Start-WinForgeSetupWindow {
 
     if ($session.Sync.Ready -and -not [string]$session.Sync.Failed -and -not $session.Sync.Closed) { return $session }
 
-    Write-Verbose "Janela do instalador: $(if ([string]$session.Sync.Failed) { $session.Sync.Failed } else { 'não apareceu a tempo' })"
+    $script:WinForgeSetupWindowFailure = $(if ([string]$session.Sync.Failed) { [string]$session.Sync.Failed } elseif ($session.Sync.Closed) { "fechou antes de aparecer" } else { "não apareceu a tempo" })
+    Write-Verbose "Janela do instalador: $($script:WinForgeSetupWindowFailure)"
     Close-WinForgeSetupWindow -Session $session
     return $null
+}
+
+
+function Get-WinForgeSetupWindowFailure {
+    # Por que a última janela pedida a Start-WinForgeSetupWindow não abriu; "" quando abriu.
+    return [string]$script:WinForgeSetupWindowFailure
 }
 
 

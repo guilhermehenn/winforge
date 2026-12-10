@@ -2,6 +2,12 @@
 
 O que mudou em cada versão publicada do WinForge. O detalhe de cada build está no [histórico de builds](https://github.com/guilhermehenn/winforge/blob/main/docs/historico-de-builds.md).
 
+## 5.0.1 — 10/12/2026
+
+Corrige a janela do instalador, que não abria no Windows na 5.0.
+
+- **A janela do instalador abre:** na 5.0, instalar, atualizar e desinstalar caíam nas perguntas do console, porque o Windows recusava as cores do tema da janela. Agora a janela abre; se um dia não abrir, o motivo fica no log.
+
 ## 5.0 — 10/12/2026
 
 A 5.0 cuida do primeiro contato com o WinForge e do uso de todo mês: instalar, atualizar e desinstalar ganham uma janela no desenho dele, no lugar das perguntas de sim ou não no console, e o Otimizar ganha três níveis, do rápido ao completo.

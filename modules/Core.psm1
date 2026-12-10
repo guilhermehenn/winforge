@@ -4,7 +4,7 @@
 # Núcleo: ambiente, sessão, registro, log, formatação e execução de programas nativos.
 # Nada aqui desenha cabeçalhos ou faz perguntas; isso fica em Console.psm1.
 
-$script:WinForgeBuild = "5.0"
+$script:WinForgeBuild = "5.0.1"
 
 # A trava dos arquivos de estado (Invoke-WinForgeStateLock): uma por sessão do Windows.
 $script:WinForgeStateLockName = "Local\WinForge.State"

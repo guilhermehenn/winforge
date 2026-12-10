@@ -297,6 +297,11 @@ function Open-WinForgeSetupWindow {
     if (-not $script:WindowModules) { return $false }
 
     $script:Ui = Start-WinForgeSetupWindow -XamlPath (Get-WinForgeSetupWindowFile -Kind Xaml) -IconPath (Get-WinForgeSetupWindowFile -Kind Icon) -Screen (& $Screen)
+
+    # O motivo vai sempre para o log da sessão: aberta escondida, esta execução passa para o console, e sem ele não
+    # daria para saber por que a janela não abriu.
+    if ($null -eq $script:Ui) { Write-Verbose "Janela do instalador: $(Get-WinForgeSetupWindowFailure)" -Verbose }
+
     return ($null -ne $script:Ui)
 }
 
