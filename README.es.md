@@ -44,7 +44,7 @@ WinForge es un programa gratuito y de código abierto para cuidar Windows 10 y 1
 | **Cuidar** | Mantenimiento, Limpieza, Rendimiento | Limpieza rápida, análisis del espacio, archivos duplicados, lo que se abre con Windows, mantenimiento programado |
 | **Reparar** | Reparación, Diagnóstico, Red | Reparar Windows (DISM y SFC), buscar errores en el disco (CHKDSK), pantallas azules con la causa probable, prueba de memoria, salud de los discos, reparación de la red, la impresión atascada |
 | **Proteger** | Seguridad, Actualizaciones | Estado de la protección, auditoría de seguridad, clave de recuperación de BitLocker, actualizaciones de Windows, controladores y programas |
-| **Configurar** | Programas, Ajustes de Windows, Personalización | Instalar y desinstalar programas, copia antes de formatear, 53 ajustes de Windows con perfiles listos |
+| **Configurar** | Programas, Ajustes de Windows, Personalización | Instalar y desinstalar programas, copia antes de formatear, 52 ajustes de Windows con perfiles listos |
 
 Y además:
 

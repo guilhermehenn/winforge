@@ -647,7 +647,8 @@ function Get-WinForgeAgentReading {
 
                 if (Test-WinForgeWingetNoUpgradeOutput -OutputText $upgrade.Text -ExitCode $upgrade.ExitCode) { return $null }
 
-                $count = @(ConvertFrom-WinForgeWingetTable -Lines $upgrade.Lines).Count
+                # Os que já foram tentados neste PC sem efeito não viram aviso: não há o que a pessoa faça por aqui.
+                $count = @((Select-WinForgeStuckUpgrades -Packages @(ConvertFrom-WinForgeWingetTable -Lines $upgrade.Lines)).Offered).Count
                 if ($count -lt 3) { return $null }
 
                 return (New-WinForgeAgentAlert -Id "programs" -Title (Get-WinForgeText 'Programas desatualizados') -Text (Get-WinForgeText '{0} versão nova. Clique para atualizar.' "$(Format-WinForgeCount -Count $count -One (Get-WinForgeText 'programa tem') -Many (Get-WinForgeText 'programas têm'))") -Action "updates.winget" -Level Info)

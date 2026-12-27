@@ -804,7 +804,11 @@ function New-WinForgeTweak {
 
         # O padrão do Windows já é o alvo do ajuste (o Modo de Jogo vem ativado): "aplicado" sem o WinForge ter feito nada.
         # Exportar ajustes aplicados só leva um desses quando foi o WinForge que o aplicou.
-        [switch]$OnByDefault
+        [switch]$OnByDefault,
+
+        # Aposentado: o Windows não deixa mais programa nenhum fazer a mudança, e nenhuma lista o oferece. Só aparece nas
+        # páginas de um PC em que ele ainda está em uso, para quem quiser desfazê-lo (Test-WinForgeTweakAvailable).
+        [switch]$Retired
     )
 
     return [PSCustomObject]@{
@@ -831,6 +835,7 @@ function New-WinForgeTweak {
         Warning         = $Warning
         Changes         = @($Changes)
         OnByDefault     = [bool]$OnByDefault
+        Retired         = [bool]$Retired
 
         # Como a chave aparece (Get-WinForgeTweakSwitchLabels completa no catálogo): Feature é o recurso do Windows,
         # About diz o que ele é, Short é a frase da linha (até 60 letras), e Inverted diz que o ajuste desativa o recurso
@@ -1100,7 +1105,8 @@ function New-WinForgeRegistryTweak {
         [scriptblock]$AfterChange = $null,
 
         # O padrão do Windows já tem o efeito do ajuste (o reconhecimento de fala vem desligado): veja New-WinForgeTweak.
-        [switch]$OnByDefault
+        [switch]$OnByDefault,
+        [switch]$Retired
     )
 
     # Com a build desconhecida (uma leitura que falhou), nenhum valor fica de fora, como em Test-WinForgeTweakAvailable.
@@ -1302,7 +1308,7 @@ function New-WinForgeRegistryTweak {
             -Capture $capture -Apply $apply -Revert $revert -Test $test -Merge $merge -Restore $restore `
             -Recommended:$Recommended -Cosmetic:$Cosmetic -Advanced:$Advanced -RestartExplorer:$RestartExplorer -Windows11Only:$Windows11Only `
             -NeedsReboot:$NeedsReboot -NeedsWddm27:$NeedsWddm27 -MinBuild $MinBuild -MaxBuild $MaxBuild -Windows11MinBuild $Windows11MinBuild -Protected $Protected `
-            -RequiresAdmin:$requiresAdmin -UserScope:$userScope -Changes $changeList -OnByDefault:$OnByDefault)
+            -RequiresAdmin:$requiresAdmin -UserScope:$userScope -Changes $changeList -OnByDefault:$OnByDefault -Retired:$Retired)
 }
 
 
@@ -1457,8 +1463,11 @@ function Get-WinForgeTweakCatalog {
         -Description (Get-WinForgeText 'O relógio passa a mostrar os segundos; usa um pouco mais de processador.') -Cosmetic -RestartExplorer -Windows11MinBuild 22621 `
         -Changes @(@{ Path = $advanced; Name = "ShowSecondsInSystemClock"; Value = 1 })
 
+    # Aposentado: um driver do próprio Windows (UCPD) recusa a política dos Widgets, a única que os desliga por inteiro, até
+    # de um Administrador. A chave nunca ficava ligada, e o Otimizar a oferecia de novo toda vez. Quem os quer fora da barra
+    # usa as Configurações do Windows. Quem aplicou antes da proteção ainda pode desfazer por aqui.
     $catalog += New-WinForgeRegistryTweak -Id "hide-widgets" -Category (Get-WinForgeText 'Barra de tarefas e Iniciar') -Name (Get-WinForgeText 'Desativar os Widgets') `
-        -Description (Get-WinForgeText 'Remove o painel de notícias e clima e o botão dele na barra; vale para todas as contas do PC.') -RestartExplorer -Windows11Only `
+        -Description (Get-WinForgeText 'Remove o painel de notícias e clima e o botão dele na barra; vale para todas as contas do PC.') -RestartExplorer -Windows11Only -Retired `
         -Protected @{
             Shortcut     = "Taskbar"
             Apply        = (Get-WinForgeText 'Para tirar o botão dos Widgets, desligue Widgets nas Configurações do Windows, em Personalização, Barra de tarefas.')
@@ -2157,14 +2166,23 @@ function Test-WinForgeGpuSchedulingDriver {
 
 
 function Test-WinForgeTweakAvailable {
+    # Se o ajuste serve para este Windows, e as listas o mostram. -Direct: a chave que a pessoa acabou de usar, que pode
+    # tentar de novo o que o Windows recusou antes.
     param (
         [Parameter(Mandatory)]
-        $Tweak
+        $Tweak,
+
+        [switch]$Direct
     )
 
     if ($Tweak.Windows11Only -and -not (Test-WinForgeWindows11)) { return $false }
     if ([bool](Get-WinForgeTweakField -Entry $Tweak -Name "NotOnModernStandby" -Default $false) -and (Test-WinForgeModernStandby)) { return $false }
     if ([bool](Get-WinForgeTweakField -Entry $Tweak -Name "NeedsWddm27" -Default $false) -and -not (Test-WinForgeGpuSchedulingDriver)) { return $false }
+
+    # O que o Windows não deixa mudar (um ajuste aposentado, ou um que ele recusou neste PC) só aparece se já está em uso.
+    if ([bool](Get-WinForgeTweakField -Entry $Tweak -Name "Retired" -Default $false) -or (-not $Direct -and (Test-WinForgeTweakRefused -Id ([string]$Tweak.Id)))) {
+        if ((Get-WinForgeTweakStatus -Tweak $Tweak) -ne "Aplicado") { return $false }
+    }
 
     # Os limites de build só valem com a build conhecida: num Windows de verdade ela é 10240 ou mais, e uma leitura que
     # falhou não esconde nada.
@@ -2183,6 +2201,80 @@ function Test-WinForgeTweakAvailable {
     }
 
     return $true
+}
+
+
+# Por quantos dias vale a recusa do Windows a um ajuste (Test-WinForgeTweakRefused): o motivo pode ter sido outro programa
+# de segurança, que a pessoa trocou.
+$script:WinForgeTweakRefusedDays = 90
+$script:WinForgeRefusedTweaks = $null
+
+
+function Get-WinForgeRefusedTweaks {
+    # Os ajustes que o Windows não deixou mudar neste PC (a preferência RefusedTweaks: Id, Build e At). As listas perguntam
+    # uma vez por ajuste: a leitura fica guardada enquanto o arquivo das preferências não muda.
+    $stamp = "-"
+
+    try {
+        $file = New-Object System.IO.FileInfo (Get-WinForgeSettingsPath)
+        if ($file.Exists) { $stamp = "$($file.LastWriteTimeUtc.Ticks) $($file.Length)" }
+    }
+    catch {
+        $stamp = "-"
+    }
+
+    if ($null -eq $script:WinForgeRefusedTweaks -or $script:WinForgeRefusedTweaks.Stamp -ne $stamp) {
+        $rows = @(if ($stamp -ne "-") { Get-WinForgeSetting -Name "RefusedTweaks" -Default @() | Where-Object { $null -ne $_ } })
+        $script:WinForgeRefusedTweaks = [PSCustomObject]@{ Stamp = $stamp; Rows = $rows }
+    }
+
+    return @($script:WinForgeRefusedTweaks.Rows)
+}
+
+
+function Test-WinForgeTweakRefused {
+    # Se o Windows já recusou este ajuste neste PC (Set-WinForgeTweakRefused): oferecê-lo de novo só repetiria a recusa. Vale
+    # para a mesma build do Windows e por WinForgeTweakRefusedDays: uma atualização grande pode mudar a proteção.
+    param ([Parameter(Mandatory)][string]$Id)
+
+    foreach ($row in @(Get-WinForgeRefusedTweaks)) {
+        if ([string](Get-WinForgeJsonValue -Object $row -Name "Id" -Default "") -ne $Id) { continue }
+        if ([string](Get-WinForgeJsonValue -Object $row -Name "Build" -Default "") -ne [string](Get-WinForgeWindowsBuild)) { return $false }
+
+        $at = [datetime]::MinValue
+        if (-not [datetime]::TryParse([string](Get-WinForgeJsonValue -Object $row -Name "At" -Default ""), [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$at)) { return $false }
+
+        return (((Get-Date) - $at).TotalDays -lt $script:WinForgeTweakRefusedDays)
+    }
+
+    return $false
+}
+
+
+function Set-WinForgeTweakRefused {
+    # Anota que o Windows recusou um ajuste (ou não manteve o valor), para nenhuma lista o oferecer de novo; com -Clear, ele
+    # voltou a funcionar. Nunca dá erro.
+    param (
+        [Parameter(Mandatory)][string]$Id,
+        [switch]$Clear
+    )
+
+    $before = @(Get-WinForgeRefusedTweaks)
+    $others = @($before | Where-Object { [string](Get-WinForgeJsonValue -Object $_ -Name "Id" -Default "") -ne $Id })
+    if ($Clear -and $others.Count -eq $before.Count) { return }
+
+    try {
+        [void](Invoke-WinForgeStateLock -ScriptBlock {
+                $rows = $others
+                if (-not $Clear) { $rows = @([PSCustomObject]@{ Id = $Id; Build = (Get-WinForgeWindowsBuild); At = (Get-Date).ToString("yyyy-MM-dd", [System.Globalization.CultureInfo]::InvariantCulture) }) + $others }
+                [void](Set-WinForgeSetting -Name "RefusedTweaks" -Value @($rows))
+            })
+    }
+    catch {
+        Write-Verbose "Não foi possível guardar a recusa do ajuste ${Id}: $($_.Exception.Message)"
+    }
+
+    $script:WinForgeRefusedTweaks = $null
 }
 
 
@@ -2435,7 +2527,7 @@ function Invoke-WinForgeTweakApply {
         [string]$Status = ""
     )
 
-    if (-not (Test-WinForgeTweakAvailable -Tweak $Tweak)) {
+    if (-not (Test-WinForgeTweakAvailable -Tweak $Tweak -Direct)) {
         throw (Get-WinForgeText 'O ajuste ''{0}'' não está disponível nesta versão do Windows.' "$($Tweak.Name)")
     }
 
@@ -2866,12 +2958,14 @@ function Invoke-WinForgeTweakSet {
 
                 if ((Get-WinForgeTweakStatus -Tweak $tweak) -eq "Aplicado") {
                     $results += (New-WinForgeResult -Kind Ok -Title $tweak.Name)
+                    Set-WinForgeTweakRefused -Id ([string]$tweak.Id) -Clear
                     Write-WinForgeStatus -Type Success -Message (Get-WinForgeText '{0}: aplicado.' "$($tweak.Name)")
 
                     if ($tweak.RestartExplorer) { $needsExplorerRestart = $true }
                     if (Get-WinForgeTweakField -Entry $tweak -Name "NeedsReboot" -Default $false) { $needsReboot = $true }
                 }
                 else {
+                    Set-WinForgeTweakRefused -Id ([string]$tweak.Id)
                     $results += (New-WinForgeResult -Kind Warning -Detail (Get-WinForgeText 'o Windows não manteve o valor') -Title $tweak.Name)
                     Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText '{0}: o valor foi gravado, mas o Windows não o manteve (política da organização?).' "$($tweak.Name)")
                 }
@@ -2880,6 +2974,7 @@ function Invoke-WinForgeTweakSet {
                 $help = Get-WinForgeTweakProtectedHelp -Tweak $tweak
 
                 if ($null -ne $help -and (Test-WinForgeAccessDenied -Exception $_.Exception)) {
+                    Set-WinForgeTweakRefused -Id ([string]$tweak.Id)
                     $results += (New-WinForgeResult -Kind Warning -Detail (Get-WinForgeText 'o Windows protege esta configuração e não deixa o WinForge mudá-la') -Title $tweak.Name)
                     Write-WinForgeStatus -Type Warning -Message "$($tweak.Name): $(Get-WinForgeTweakProtectedText -Help $help)"
                 }
@@ -3735,10 +3830,11 @@ function Invoke-WinForgeRecommendedTweaks {
 function Test-WinForgeTweakInReview {
     # Se a revisão do Otimizar oferece o ajuste. Ficam de fora a aparência (Cosmetic), que é gosto de cada um e não
     # manutenção, e o agendamento da placa de vídeo, que depende do hardware. As atualizações antecipadas entram,
-    # marcadas conforme o Windows está: quem as ligou de propósito as mantém.
+    # marcadas conforme o Windows está: quem as ligou de propósito as mantém. Os aposentados nunca entram: desmarcado, um
+    # deles não teria volta.
     param ([Parameter(Mandatory)]$Tweak)
 
-    return (-not $Tweak.Cosmetic -and [string]$Tweak.Id -ne "gpu-scheduling")
+    return (-not $Tweak.Cosmetic -and -not [bool](Get-WinForgeTweakField -Entry $Tweak -Name "Retired" -Default $false) -and [string]$Tweak.Id -ne "gpu-scheduling")
 }
 
 
@@ -3956,8 +4052,8 @@ function Get-WinForgeTweakProfiles {
             Label       = (Get-WinForgeText 'Trabalho')
             # Os segundos no relógio não entram: são gosto, e o relógio que muda a cada segundo distrai e não deixa o
             # processador descansar.
-            Description = (Get-WinForgeText 'O Essencial e menos distrações: sem Widgets e sem web na busca, menu de contexto clássico e, onde existe, sem o botão do Copilot')
-            Ids         = @("file-extensions", "tips-suggestions", "lock-screen-tips", "advertising-id", "bing-start", "hide-widgets", "hide-copilot", "classic-context-menu")
+            Description = (Get-WinForgeText 'O Essencial e menos distrações: sem web na busca, menu de contexto clássico e, onde existe, sem o botão do Copilot')
+            Ids         = @("file-extensions", "tips-suggestions", "lock-screen-tips", "advertising-id", "bing-start", "hide-copilot", "classic-context-menu")
         },
         [PSCustomObject]@{
             Id          = "gaming"
@@ -3977,8 +4073,8 @@ function Get-WinForgeTweakProfiles {
             Id          = "laptop"
             Key         = "N"
             Label       = (Get-WinForgeText 'Notebook')
-            Description = (Get-WinForgeText 'O Essencial e mais: sem Widgets, sem transparência e sem web na busca; não mexe nos planos de energia')
-            Ids         = @("file-extensions", "tips-suggestions", "lock-screen-tips", "advertising-id", "bing-start", "hide-widgets", "no-transparency")
+            Description = (Get-WinForgeText 'O Essencial e mais: sem transparência e sem web na busca; não mexe nos planos de energia')
+            Ids         = @("file-extensions", "tips-suggestions", "lock-screen-tips", "advertising-id", "bing-start", "no-transparency")
         }
     )
 }
@@ -4251,7 +4347,7 @@ function Get-WinForgeAppliedTweakIds {
     $saved = $(if ($backup.Status -ne "Unreadable") { $backup.Backup } else { @{} })
 
     return @(
-        Get-WinForgeTweaksForSession -Tweaks @(Get-WinForgeTweakCatalog | Where-Object { Test-WinForgeTweakAvailable -Tweak $_ }) |
+        Get-WinForgeTweaksForSession -Tweaks @(Get-WinForgeTweakCatalog | Where-Object { -not $_.Retired -and (Test-WinForgeTweakAvailable -Tweak $_) }) |
             Where-Object { (Get-WinForgeTweakStatus -Tweak $_) -eq "Aplicado" } |
             Where-Object { -not [bool](Get-WinForgeTweakField -Entry $_ -Name "OnByDefault" -Default $false) -or $saved.Contains([string]$_.Id) } |
             ForEach-Object { $_.Id }
@@ -4685,6 +4781,7 @@ function Invoke-WinForgeTweakToggle {
             Invoke-WinForgeTweakApply -Tweak $Tweak -Status $(if ($status -in @("Aplicado", "Padrão")) { $status } else { "" })
 
             if ((Get-WinForgeTweakStatus -Tweak $Tweak) -eq "Aplicado") {
+                Set-WinForgeTweakRefused -Id ([string]$Tweak.Id) -Clear
                 Write-WinForgeStatus -Type Success -Message (Get-WinForgeText '{0}: {1}. O valor de antes foi guardado; para voltar, {2}.' "$($feature)" "$done" "$howToUndo")
                 $note = (Get-WinForgeText 'O valor de antes foi guardado; para voltar, {0}.' "$howToUndo")
 
@@ -4696,6 +4793,7 @@ function Invoke-WinForgeTweakToggle {
                 }
             }
             else {
+                Set-WinForgeTweakRefused -Id ([string]$Tweak.Id)
                 Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'O valor foi gravado, mas o Windows não o manteve. Uma política da organização pode estar impondo outro valor.')
                 $final = Set-WinForgeResultView -Result (New-WinForgeResult -Kind Warning -Detail (Get-WinForgeText 'o Windows não manteve o valor') -Title $feature) `
                     -Headline (Get-WinForgeText '{0}: nada mudou' "$feature") -Note (Get-WinForgeText 'O valor foi gravado, mas o Windows não o manteve. Uma política da organização pode estar impondo outro valor.')
@@ -4737,7 +4835,9 @@ function Invoke-WinForgeTweakToggle {
         Write-Host ""
 
         if ($null -ne $help -and (Test-WinForgeAccessDenied -Exception $_.Exception)) {
-            # A recusa é de propósito (UCPD): repetir não adianta; a dica diz onde a mudança é feita.
+            # A recusa é de propósito (UCPD): repetir não adianta, e a chave sai das listas deste PC; a dica diz onde a
+            # mudança é feita.
+            if (-not $reverting) { Set-WinForgeTweakRefused -Id ([string]$Tweak.Id) }
             Write-WinForgeStatus -Type Warning -Message (Get-WinForgeTweakProtectedText -Help $help)
             $final = Set-WinForgeResultView -Result (New-WinForgeResult -Kind Warning -Detail (Get-WinForgeText 'o Windows protege esta configuração e não deixa o WinForge mudá-la') -Title $feature) `
                 -Headline (Get-WinForgeText '{0}: nada mudou' "$feature") -Note (Get-WinForgeTweakProtectedText -Help $help)

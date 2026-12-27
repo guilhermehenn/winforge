@@ -4,7 +4,7 @@
 # Núcleo: ambiente, sessão, registro, log, formatação e execução de programas nativos.
 # Nada aqui desenha cabeçalhos ou faz perguntas; isso fica em Console.psm1.
 
-$script:WinForgeBuild = "6.0.1"
+$script:WinForgeBuild = "6.0.2"
 
 # A trava dos arquivos de estado (Invoke-WinForgeStateLock): uma por sessão do Windows.
 $script:WinForgeStateLockName = "Local\WinForge.State"
@@ -3142,6 +3142,113 @@ function Invoke-WinForgeNative {
 }
 
 
+function Invoke-WinForgeWatchedNative {
+    <#
+    Executa um programa nativo, como Invoke-WinForgeNative, sem ficar preso a ele: o programa roda em segundo plano
+    (Start-WinForgeInBackground), a saída aparece enquanto chega e, a cada segundo, -Watch diz se ainda vale esperar. É para
+    o que abre outros programas e só termina quando eles fecham: o winget espera o desinstalador do programa, e o de um
+    jogo pode ser o próprio iniciador, que continua aberto depois de remover o jogo.
+    Watch recebe um hashtable com Seconds (desde o começo), QuietSeconds (desde a última linha da saída que diz algo) e
+    RootId (o processo de quem o programa é filho), e devolve vazio para continuar ou uma palavra, que volta em Verdict: a
+    espera termina ali, só o programa é encerrado, e o que ele abriu continua como está.
+    Devolve ExitCode ($null quando a espera terminou antes do programa), Lines e Verdict (vazio quando o programa
+    terminou). -Quiet: a saída não aparece na tela. O Parar interrompe a espera. Um programa que não existe ou não abre
+    lança o motivo.
+    #>
+    param (
+        [Parameter(Mandatory)][string]$FilePath,
+        [string[]]$Arguments = @(),
+        [scriptblock]$Watch = $null,
+        [switch]$Quiet
+    )
+
+    if ($null -eq (Get-Command -Name $FilePath -ErrorAction SilentlyContinue)) {
+        throw (Get-WinForgeText 'O programa ''{0}'' não foi encontrado neste PC.' "$FilePath")
+    }
+
+    $queue = New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]'
+    $lines = New-Object System.Collections.Generic.List[string]
+    $echo = @{ Last = -1.0 }
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $silence = [System.Diagnostics.Stopwatch]::StartNew()
+    $checked = [System.Diagnostics.Stopwatch]::StartNew()
+    $verdict = ""
+    $exitCode = $null
+    $started = Get-Date
+
+    $task = Start-WinForgeInBackground -ArgumentList @($FilePath, [string[]]$Arguments, $queue) -ScriptBlock {
+        param ([string]$program, [string[]]$with, $written)
+
+        $global:LASTEXITCODE = 0
+
+        & $program @with 2>&1 | ForEach-Object { $written.Enqueue((([string]$_) -replace "`0", "")) }
+
+        $LASTEXITCODE
+    }
+
+    $show = {
+        $line = ""
+
+        while ($queue.TryDequeue([ref]$line)) {
+            $lines.Add($line)
+            if (-not (Test-WinForgeEchoLine -Line $line -State $echo)) { continue }
+
+            if (-not [string]::IsNullOrWhiteSpace($line)) { $silence.Restart() }
+            if (-not $Quiet) { Write-Host $line }
+        }
+    }
+
+    try {
+        while (-not $task.Handle.AsyncWaitHandle.WaitOne(200)) {
+            . $show
+
+            if ($null -eq $Watch -or $checked.ElapsedMilliseconds -lt 1000) { continue }
+
+            $checked.Restart()
+            $verdict = [string](& $Watch @{ Seconds = $clock.Elapsed.TotalSeconds; QuietSeconds = $silence.Elapsed.TotalSeconds; RootId = $PID })
+            if ($verdict) { break }
+        }
+
+        if (-not $verdict) {
+            $received = Receive-WinForgeInBackground -Task $task -TimeoutSeconds 86400
+            . $show
+
+            if (-not $received.Completed) { throw $(if ($received.Error) { [string]$received.Error } else { (Get-WinForgeText 'O programa ''{0}'' não abriu.' "$FilePath") }) }
+
+            $exitCode = [int](@($received.Output | Where-Object { $null -ne $_ }) | Select-Object -Last 1)
+            $global:LASTEXITCODE = $exitCode
+        }
+    }
+    finally {
+        # Largado no meio (o veredito, o Parar, um erro): só o programa é encerrado. O que ele abriu fica com quem parou a
+        # espera (o Parar da janela encerra a árvore; um desinstalador esperando a pessoa continua aberto).
+        if (-not $task.Done) {
+            Stop-WinForgeInBackground -Task $task
+            Stop-WinForgeStartedTool -FilePath $FilePath -Since $started
+        }
+    }
+
+    return [PSCustomObject]@{ ExitCode = $exitCode; Lines = @($lines); Verdict = $verdict }
+}
+
+
+function Stop-WinForgeStartedTool {
+    # Encerra um programa que um processo abriu (RootId; o padrão é este WinForge), sem tocar no que ele abriu: os filhos
+    # diretos com o nome dele, abertos de Since em diante.
+    param (
+        [Parameter(Mandatory)][string]$FilePath,
+        [datetime]$Since = [datetime]::MinValue,
+        [int]$RootId = $PID
+    )
+
+    $file = "$([System.IO.Path]::GetFileNameWithoutExtension($FilePath)).exe"
+    $from = $(if ($Since -gt [datetime]::MinValue) { $Since.AddSeconds(-2) } else { $Since })
+    $mine = @(Get-WinForgeProcessRow | Where-Object { [int]$_.ParentProcessId -eq $RootId -and [string]$_.Name -eq $file -and ($null -eq $_.CreationDate -or [datetime]$_.CreationDate -ge $from) })
+
+    if ($mine.Count -gt 0) { [void](Stop-WinForgeChildTools -Processes $mine) }
+}
+
+
 function Get-WinForgeProgressPercent {
     <#
     O percentual de uma linha de progresso do DISM ("[====    25.0%    ====]"), do SFC ("Verification 25% complete."
@@ -3294,6 +3401,141 @@ function Invoke-WinForgeCapture {
         Lines    = @($lines)
         Text     = ($lines -join "`n")
     }
+}
+
+
+# ---------------------------------------------------------------------------
+# As ferramentas que o WinForge abre
+# ---------------------------------------------------------------------------
+
+function Get-WinForgeLaunchers {
+    <#
+    Os iniciadores de jogos que também desinstalam os jogos deles: o "desinstalador" do jogo é o próprio iniciador, com um
+    pedido, e ele continua aberto depois de remover o jogo. Quem espera por ele não volta nunca. Files: os programas dele;
+    Name: como a pessoa o conhece; Link: o endereço com que o Windows pede a remoção a ele, quando há.
+    #>
+    return @(
+        @{ Name = "Steam"; Files = @("steam.exe"); Link = '^steam://uninstall/[0-9]+$' },
+        @{ Name = "Ubisoft Connect"; Files = @("UbisoftConnect.exe", "upc.exe", "Uplay.exe"); Link = '^uplay://uninstall/[0-9]+$' },
+        @{ Name = "Riot Client"; Files = @("RiotClientServices.exe"); Link = "" },
+        @{ Name = "Epic Games Launcher"; Files = @("EpicGamesLauncher.exe"); Link = "" },
+        @{ Name = "Battle.net"; Files = @("Battle.net.exe", "Battle.net Launcher.exe"); Link = "" },
+        @{ Name = "GOG GALAXY"; Files = @("GalaxyClient.exe"); Link = "" },
+        @{ Name = "EA app"; Files = @("EADesktop.exe", "EALauncher.exe", "Origin.exe"); Link = "" }
+    )
+}
+
+
+function Get-WinForgeProcessRow {
+    # Os processos do Windows (ProcessId, ParentProcessId, Name, CreationDate), direto dele (WinForge.WindowsReading, em
+    # GuiHost.psm1): o Parar é atendido no fio da janela, e com o WMI travado (às vezes, o motivo de a pessoa parar) ela
+    # ficaria sem responder. Sem essa leitura (o menu de texto), o Win32_Process; nenhum quando nem ele responde.
+    try {
+        $rows = [WinForge.WindowsReading]::GetProcesses()
+        if (@($rows).Count -gt 0) { return $rows }
+    }
+    catch {
+        Write-Verbose "Processos: $($_.Exception.Message)"
+    }
+
+    try {
+        return @(Get-CimInstance -ClassName Win32_Process -OperationTimeoutSec 10 -ErrorAction Stop)
+    }
+    catch {
+        return @()
+    }
+}
+
+
+function Get-WinForgeDescendantProcesses {
+    <#
+    Os processos que descendem deste WinForge (os filhos e os filhos deles: o DISM e o DismHost que ele abre, o winget e o
+    instalador do programa, o atualizador de um navegador), numa leitura só (Get-WinForgeProcessRow). Fica de fora o conhost: o
+    console do próprio WinForge mora num deles, e ele termina sozinho com quem o usa. Fica de fora também o MpCmdRun: depois
+    do Parar, é ele que pede ao Windows Defender para cancelar a verificação (fechar a janela nessa hora não pode matar o
+    pedido e deixar a verificação rodando por horas). E ficam de fora os iniciadores de jogos (Get-WinForgeLaunchers) e o que
+    eles abriram: a Steam que o desinstalador de um jogo abriu é o programa da pessoa, e o Parar não a fecha. Um "filho"
+    mais velho que o pai é um número de processo reaproveitado, e não entra. Devolve ProcessId, Name e CreationDate de
+    cada um. -Rows: os processos já lidos.
+    #>
+    param (
+        [int]$RootId = $PID,
+        [object[]]$Rows = $null
+    )
+
+    # O 0 e o 4 são o próprio Windows: a árvore deles é o PC inteiro.
+    if ($RootId -le 4) { return @() }
+
+    $all = @(if ($null -ne $Rows) { $Rows } else { Get-WinForgeProcessRow })
+    $skip = @("conhost.exe", "MpCmdRun.exe") + @(Get-WinForgeLaunchers | ForEach-Object { $_.Files })
+    $byParent = @{}
+    $started = @{}
+
+    foreach ($row in $all) {
+        $parent = [int]$row.ParentProcessId
+        if (-not $byParent.ContainsKey($parent)) { $byParent[$parent] = New-Object System.Collections.ArrayList }
+        [void]$byParent[$parent].Add($row)
+        $started[[int]$row.ProcessId] = $row.CreationDate
+    }
+
+    $found = New-Object System.Collections.ArrayList
+    $seen = New-Object 'System.Collections.Generic.HashSet[int]'
+    $queue = New-Object 'System.Collections.Generic.Queue[int]'
+    [void]$seen.Add($RootId)
+    $queue.Enqueue($RootId)
+
+    while ($queue.Count -gt 0) {
+        $parentId = $queue.Dequeue()
+        if (-not $byParent.ContainsKey($parentId)) { continue }
+
+        foreach ($row in $byParent[$parentId]) {
+            $id = [int]$row.ProcessId
+            if (-not $seen.Add($id)) { continue }
+
+            $parentStart = $started[$parentId]
+            if ($null -ne $parentStart -and $null -ne $row.CreationDate -and [datetime]$row.CreationDate -lt [datetime]$parentStart) { continue }
+            if (([string]$row.Name) -in $skip) { continue }
+
+            [void]$found.Add($row)
+            $queue.Enqueue($id)
+        }
+    }
+
+    return @($found)
+}
+
+
+function Stop-WinForgeChildTools {
+    <#
+    Quando uma ação é interrompida, o que ela iniciou não pode continuar rodando escondido: encerra a árvore de processos
+    que descende deste WinForge (Get-WinForgeDescendantProcesses), dos mais novos para os mais velhos, ou a lista dada
+    (Processes, lida antes de a ação parar: depois, o DismHost já não tem o DISM como pai). Um processo só é encerrado se
+    ainda for o mesmo (a hora de início confere). O serviço que instala as atualizações do Windows não é filho do
+    WinForge e termina sozinho o que estiver fazendo. Devolve quantos foram encerrados.
+    #>
+    param ([object[]]$Processes = $null)
+
+    # Sempre uma lista (sob Set-StrictMode, uma lista vazia que vira $null não tem Count).
+    $targets = @(if ($null -ne $Processes) { $Processes } else { Get-WinForgeDescendantProcesses })
+    $stopped = 0
+
+    for ($i = $targets.Count - 1; $i -ge 0; $i--) {
+        $row = $targets[$i]
+
+        try {
+            $process = Get-Process -Id ([int]$row.ProcessId) -ErrorAction Stop
+
+            if ($null -ne $row.CreationDate -and [Math]::Abs(($process.StartTime - [datetime]$row.CreationDate).TotalSeconds) -gt 2) { continue }
+
+            Stop-Process -Id $process.Id -Force -ErrorAction Stop
+            $stopped++
+        }
+        catch {
+            continue
+        }
+    }
+
+    return $stopped
 }
 
 

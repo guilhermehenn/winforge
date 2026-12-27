@@ -1,11 +1,11 @@
 # WinForge — mapa de funcionalidades
 
-O mapa do que o WinForge faz na versão 6.0.1, conferido contra a tabela de navegação do código: cada função, o que ela faz, onde aparece e com quem conversa. No fim, o que fica de fora de propósito, e por quê.
+O mapa do que o WinForge faz na versão 6.0.2, conferido contra a tabela de navegação do código: cada função, o que ela faz, onde aparece e com quem conversa. No fim, o que fica de fora de propósito, e por quê.
 
 ## Visão geral
 
 - **12 páginas e 105 itens.** São 11 páginas no menu e Sobre o WinForge no rodapé. Dos itens, 85 são funções do próprio WinForge e 20 abrem uma ferramenta do Windows ou o site do WinForge (↗). Quatro ficam fora da lista e são achados pela busca.
-- **53 ajustes do Windows** em 10 grupos, nas páginas Ajustes do Windows e Personalização. Cada ajuste guarda o valor original, para desfazer.
+- **52 ajustes do Windows** em 10 grupos, nas páginas Ajustes do Windows e Personalização. Cada ajuste guarda o valor original, para desfazer.
 - **Duas formas de usar, com as mesmas páginas:** a janela e o menu de texto.
 - **Linha de comando:** `-Action Menu`, `Report`, `Shortcut`, `ScheduledMaintenance` e `Check` (com `-Json`), mais `-Language pt|en|es`.
 - **Três idiomas:** português, inglês e espanhol, seguindo o Windows (mais de 5.800 textos traduzidos).
@@ -142,7 +142,7 @@ _Windows, drivers, Microsoft Store e programas._
 | Atualizar drivers | Procura drivers no Windows Update e instala os que você marcar; os opcionais vêm desmarcados | Windows e drivers | Sim |
 | Ferramentas do fabricante | Indica o programa oficial do fabricante do PC e da placa de vídeo, que acha drivers e BIOS | Windows e drivers | — |
 | Corrigir o Windows Update | Quando as atualizações falham ou travam: refaz o cache do Windows Update e religa os serviços | Windows e drivers | Sim |
-| Atualizar programas | Mostra os programas com versão nova no winget e atualiza os que você escolher | Programas e aplicativos | — |
+| Atualizar programas | Mostra os programas com versão nova no winget, atualiza os que você escolher e confere se a versão mudou; o que não pega não é oferecido de novo | Programas e aplicativos | — |
 | Manter programas na versão atual | Marque os programas que devem ficar na versão de agora: eles saem das atualizações do WinForge | Programas e aplicativos | — |
 | Atualizar aplicativos da Microsoft Store | Pede à Microsoft Store as atualizações dos aplicativos e abre a lista para acompanhar | Programas e aplicativos | — |
 | Windows Update ↗ | Abre o Windows Update nas Configurações do Windows | Ferramentas do Windows | — |
@@ -237,7 +237,7 @@ Onde cada sinal aparece além da própria tela (✓ = aparece).
 | Suporte e atualizações do Windows | Suporte do Windows | ✓ cartão | ✓ | ✓ | ✓ | ✓ |
 | Reinício pendente | Reinício pendente | ✓ cartão | ✓ | ✓ | ✓ | ✓ |
 | Última manutenção | Histórico de manutenções | ✓ cartão | — | ✓ | ✓ | ✓ |
-| Programas desatualizados (sem os marcados para ficar na versão atual) | Atualizar programas | — | ✓ | ✓ | — | — |
+| Programas desatualizados (sem os marcados para ficar na versão atual e os que já foram tentados sem efeito) | Atualizar programas | — | ✓ | ✓ | — | — |
 | Telas azuis | Telas azuis | — | ✓ | ✓ | ✓ | ✓ |
 | Teste de memória | Teste de memória | — | — | ✓ | ✓ | — |
 | Eventos críticos | Eventos críticos | — | — | — | ✓ | — |

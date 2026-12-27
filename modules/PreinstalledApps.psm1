@@ -7,6 +7,9 @@
 # usuário atual. Nada é removido do sistema: os aplicativos voltam pela Microsoft Store, menos os que a Microsoft
 # aposentou (Reinstallable falso), e a tela diz isso antes.
 
+# Quanto a remoção de um pacote pode levar, em segundos. Costuma levar menos de um minuto.
+$script:WinForgeAppRemovalSeconds = 300
+
 
 # ---------------------------------------------------------------------------
 # Catálogo
@@ -305,7 +308,7 @@ function Remove-WinForgePreinstalledApps {
                 # O Windows termina a remoção que começou: o Parar vale entre um aplicativo e outro.
                 Suspend-WinForgeStop
                 $position++
-                Write-Progress -Activity (Get-WinForgeText 'Removendo aplicativos') -Status (Get-WinForgeText '{0} de {1}: {2}' "$position" "$($chosen.Count)" "$($app.Label)") -PercentComplete ([int](($position - 1) * 100 / $chosen.Count))
+                Write-Progress -Activity (Get-WinForgeText 'Removendo aplicativos') -Status (Get-WinForgeText '{0} de {1}: {2}' "$position" "$($chosen.Count)" "$($app.Label)") -PercentComplete $(if ($chosen.Count -gt 1) { [int](($position - 1) * 100 / $chosen.Count) } else { -1 })
 
                 # Um aplicativo pode ter um pacote por arquitetura: a primeira falha decide, e "já não estava instalado" só
                 # vale quando nenhum dos pacotes estava.
@@ -314,7 +317,8 @@ function Remove-WinForgePreinstalledApps {
 
                 foreach ($fullName in $app.FullNames) {
                     try {
-                        Remove-AppxPackage -Package $fullName -ErrorAction Stop
+                        # Com prazo: o serviço do Windows que remove pode ficar parado, e o Parar não o interrompe.
+                        [void](Invoke-WinForgeCommandWithDeadline -Name "Remove-AppxPackage" -Parameters @{ Package = [string]$fullName } -TimeoutSeconds $script:WinForgeAppRemovalSeconds)
                     }
                     catch {
                         $attempt = Get-WinForgeAppRemovalResult -Message $_.Exception.Message -HResult $_.Exception.HResult

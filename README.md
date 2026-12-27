@@ -16,7 +16,7 @@ WinForge is a free, open-source maintenance tool for Windows 10 and 11. It clean
 [Website](https://usewinforge.com.br/en/) · [**Download WinForge**](https://github.com/guilhermehenn/winforge/releases/latest/download/WinForge.zip) · [All versions](https://github.com/guilhermehenn/winforge/releases) · [What changed (in Portuguese)](CHANGELOG.md)
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/guilhermehenn/winforge/main/docs/images/inicio-en.png" width="820" alt="WinForge's Home screen, with the PC health score and the Check PC and Optimize buttons">
+  <img src="https://raw.githubusercontent.com/guilhermehenn/winforge/main/docs/images/inicio-en.png" width="820" alt="WinForge's Home screen, with the PC health score and the Check the PC and Optimize buttons">
 </p>
 
 ## Why WinForge
@@ -44,7 +44,7 @@ Rather not install? Open **WinForge.cmd** straight from the extracted folder.
 | **Care** | Maintenance, Cleanup, Performance | Quick cleanup, disk space analysis, duplicate files, what opens with Windows, scheduled maintenance |
 | **Fix** | Repair, Diagnostics, Network | Repair Windows (DISM and SFC), check the disk for errors (CHKDSK), blue screens with the likely cause, memory test, disk health, network repair, stuck printing |
 | **Protect** | Security, Updates | Protection status, security audit, BitLocker recovery key, Windows updates, drivers and programs |
-| **Configure** | Programs, Windows tweaks, Personalization | Install and uninstall programs, backup before formatting, 53 Windows tweaks with ready-made profiles |
+| **Configure** | Programs, Windows tweaks, Personalization | Install and uninstall programs, backup before formatting, 52 Windows tweaks with ready-made profiles |
 
 And also:
 

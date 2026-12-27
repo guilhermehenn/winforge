@@ -2,6 +2,36 @@
 
 O detalhe de cada build do WinForge, da mais nova para a mais antiga. O resumo de cada versão publicada está no [CHANGELOG](../CHANGELOG.md).
 
+## Build 6.0.2
+
+A 6.0.2 corrige três problemas que apareceram no uso da 6.0.1, e o mesmo defeito onde mais ele podia acontecer.
+
+### Mudou para quem usa
+
+- **Desinstalar um jogo da Steam ou do Ubisoft Connect:** o desinstalador do jogo é o próprio iniciador, com um pedido. Com ele fechado, o winget o abria e esperava por ele, que continua aberto depois de remover o jogo: o Otimizar ficava em 0% para sempre. Agora o pedido vai pelo Explorador (`steam://uninstall/...`), e quem diz que terminou é o registro do Windows. O iniciador abre com a conta da pessoa, e não como Administrador. Sem a confirmação em 2 minutos, a pergunta de sempre aparece: Conferir de novo ou Deixar como está.
+- **Os outros instaladores e desinstaladores que não fecham:**
+  - um desinstalador que já tirou o programa e continua aberto (o Riot Client, uma página de despedida) segura a espera por até 1 minuto;
+  - um desinstalador parado, à espera de um clique, por 5 minutos; a pergunta vem no fim, com os outros programas já feitos;
+  - um instalador que já trocou a versão e continua aberto, por 5 minutos;
+  - um instalador em que nada se mexe (processador, disco e rede) por 10 minutos é fechado, e o winget segue para o próximo;
+  - o atualizador do Edge e o do Chrome têm 30 minutos, e a remoção de um aplicativo do Windows, 5.
+- **O programa em andamento no Parar:** se ele já tinha saído do PC, entra no Histórico de mudanças e em Restos de programas desinstalados. E o Parar não fecha mais a Steam nem os outros iniciadores de jogos.
+- **Atualizar programas confere a versão:** o instalador do Logitech G HUB termina com sucesso sem trocar a versão, e o WinForge dizia "atualizado", anotava no Histórico e oferecia a mesma atualização na vez seguinte. Agora ele olha a versão no registro e, na dúvida, pergunta ao winget de novo, com até três esperas curtas. Se ela não mudou, a linha diz isso, e nada vai para o Histórico.
+- **A atualização que não pega:** o WinForge guarda o programa e as duas versões, e ela sai do Otimizar, de Atualizar todos, do Verificar o PC e do aviso do monitor. O mesmo com as recusas do winget que não mudam tentando de novo (a versão nova usa outro tipo de instalador, não serve para o PC ou é impedida por uma política) e com um instalador que falha duas vezes seguidas. Um programa aberto, a falta de internet ou de espaço não contam. Com outra versão publicada ou instalada, ela volta a ser oferecida.
+- **Instalar por cima do que já está no PC** (Buscar e instalar, Instalar programas essenciais) passa pela mesma conferência.
+- **Desativar os Widgets saiu** da Personalização, da revisão do Otimizar, da busca e dos perfis Trabalho e Notebook. Um driver do próprio Windows (UCPD) recusa a política que os desliga, até de um Administrador, e o ajuste aparecia desmarcado a cada otimização. Num PC em que ela já está gravada, a chave continua na página, para desfazer.
+- **O ajuste que o Windows recusa neste PC,** ou que não mantém, sai das listas até a build do Windows mudar ou por 90 dias. Antes, a revisão do Otimizar o oferecia de novo.
+- **O andamento de um programa só** corre sem porcentagem; antes, mostrava 0% do começo ao fim. O mesmo em Remover aplicativos, nos recursos do Windows e na correção de um ponto só do Verificar o PC.
+- **Uma pergunta com outra janela na frente** faz o botão do WinForge piscar na barra de tarefas.
+
+### Por dentro
+
+- **`Invoke-WinForgeWatchedNative`** (Core.psm1) roda um programa em segundo plano e deixa quem chama decidir, a cada segundo, se ainda vale esperar. `Invoke-WinForgeLimited` ganhou o mesmo `-Watch`.
+- **`Get-WinForgeWingetVerdict`** (Software.psm1) é a regra da espera, com os limites em `$script:WinForgeWingetWait`.
+- **`Confirm-WinForgeWingetUpgrades`** confere as versões depois de atualizar; `Save-WinForgeUpgradeOutcomes` e `Select-WinForgeStuckUpgrades` guardam e separam o que não pega (`StuckUpgrades`, em `settings.json`).
+- **`Retired`** marca um ajuste aposentado no catálogo; `Set-WinForgeTweakRefused` guarda a recusa do Windows (`RefusedTweaks`).
+- **A árvore de processos** (`Get-WinForgeDescendantProcesses`, `Stop-WinForgeChildTools`) passou do GuiHost.psm1 para o Core.psm1.
+
 ## Build 6.0.1
 
 A 6.0.1 é a terceira revisão do sistema inteiro, feita sobre a 6.0, em sete etapas.

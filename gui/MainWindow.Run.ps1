@@ -396,12 +396,10 @@ function Update-GuiRunView {
 
         # A pergunta espera o texto que veio antes dela (a explicação do que vai ser perguntado) aparecer na tela.
         if ($backlogEmpty -and $null -ne $update.Prompt -and $null -eq $script:ShownPrompt -and -not $update.Prompt.Done.WaitOne(0)) {
-            # Uma pergunta é a ação esperando pela pessoa: traz a execução de volta e avisa na barra de tarefas.
-            if ($runView.Visibility -ne "Visible") {
-                Show-GuiRunView
-
-                if (-not $window.IsActive) { Set-GuiTaskbarFlash -On $true }
-            }
+            # Uma pergunta é a ação esperando pela pessoa: traz a execução de volta e, com outra janela na frente (a da Steam
+            # depois de desinstalar um jogo, por exemplo), avisa na barra de tarefas.
+            if ($runView.Visibility -ne "Visible") { Show-GuiRunView }
+            if (-not $window.IsActive) { Set-GuiTaskbarFlash -On $true }
 
             Show-GuiPromptBar -Prompt $update.Prompt
         }

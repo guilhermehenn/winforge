@@ -332,7 +332,7 @@ function Set-WinForgeWindowsFeatures {
                 $doing = $(if ($change.Action -eq "Enable") { (Get-WinForgeText 'ligando') } else { (Get-WinForgeText 'desligando') })
                 $done = $(if ($change.Action -eq "Enable") { (Get-WinForgeText 'ligado') } else { (Get-WinForgeText 'desligado') })
 
-                Write-Progress -Activity (Get-WinForgeText 'Alterando recursos do Windows') -Status (Get-WinForgeText '{0} de {1}: {2} {3}' "$position" "$($changes.Count)" "$doing" "$($change.Label)") -PercentComplete ([int](($position - 1) * 100 / $changes.Count))
+                Write-Progress -Activity (Get-WinForgeText 'Alterando recursos do Windows') -Status (Get-WinForgeText '{0} de {1}: {2} {3}' "$position" "$($changes.Count)" "$doing" "$($change.Label)") -PercentComplete $(if ($changes.Count -gt 1) { [int](($position - 1) * 100 / $changes.Count) } else { -1 })
 
                 $applied = $null
                 $noted = $false

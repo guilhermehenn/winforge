@@ -42,11 +42,10 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -STA -File tests\WinForge.Windows.ps1
           exit $LASTEXITCODE
 
-      # The window opens and goes through every page. It does not block until it has passed on GitHub once.
+      # The window opens and goes through every page.
       - name: Open the window (Windows PowerShell 5.1)
         shell: powershell
         timeout-minutes: 5
-        continue-on-error: true
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -STA -File tests\WinForge.Windows.ps1 -OpenWindow
           exit $LASTEXITCODE

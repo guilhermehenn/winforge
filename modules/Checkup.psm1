@@ -277,7 +277,8 @@ function Get-WinForgeCheckupPrograms {
 function ConvertTo-WinForgeCheckupProgramsFinding {
     # O ponto dos programas desatualizados a partir da resposta do "winget upgrade" (ExitCode, Lines e Text), com as
     # mesmas regras da tela Atualizar programas: nada a atualizar pelo código ou pela frase, os marcados para não atualizar
-    # fora da conta, e uma resposta sem tabela que não diz "nada a atualizar" como não lida.
+    # e os que já foram tentados sem efeito (Select-WinForgeStuckUpgrades) fora da conta, e uma resposta sem tabela que não
+    # diz "nada a atualizar" como não lida.
     param ([Parameter(Mandatory)]$Upgrade)
 
     $label = (Get-WinForgeText 'Programas desatualizados')
@@ -290,6 +291,13 @@ function ConvertTo-WinForgeCheckupProgramsFinding {
 
     if ($available.Count -eq 0) {
         return (New-WinForgeCheckupFinding -Id "programs" -Label $label -Value (Get-WinForgeText 'não foi possível ler') -Level Info -Target "updates.winget" -Unread $true)
+    }
+
+    $split = Select-WinForgeStuckUpgrades -Packages $available
+    $available = @($split.Offered)
+
+    if ($available.Count -eq 0) {
+        return (New-WinForgeCheckupFinding -Id "programs" -Label $label -Value (Get-WinForgeText 'nenhum que o winget consiga atualizar ({0})' "$(Join-WinForgeShortList -Items @($split.Stuck | ForEach-Object { [string]$_.Nome }))") -Level Info -Target "updates.winget")
     }
 
     return (New-WinForgeCheckupFinding -Id "programs" -Label $label -Value (Format-WinForgeCount -Count $available.Count -One (Get-WinForgeText 'programa') -Many (Get-WinForgeText 'programas')) -Level Warn `
@@ -832,7 +840,7 @@ function Invoke-WinForgeCheckup {
             $position = 0
 
             foreach ($finding in $chosen) {
-                Write-Progress -Activity (Get-WinForgeText 'Corrigindo') -Status (Get-WinForgeText '{0} de {1}: {2}' "$($position + 1)" "$($chosen.Count)" "$($finding.FixLabel)") -PercentComplete ([int]($position * 100 / $chosen.Count))
+                Write-Progress -Activity (Get-WinForgeText 'Corrigindo') -Status (Get-WinForgeText '{0} de {1}: {2}' "$($position + 1)" "$($chosen.Count)" "$($finding.FixLabel)") -PercentComplete $(if ($chosen.Count -gt 1) { [int]($position * 100 / $chosen.Count) } else { -1 })
                 $position++
 
                 try {

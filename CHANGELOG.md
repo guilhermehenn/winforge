@@ -2,6 +2,18 @@
 
 O que mudou em cada versão do WinForge. O detalhe de cada build está no [histórico de builds](https://github.com/guilhermehenn/winforge/blob/main/docs/historico-de-builds.md).
 
+## 6.0.2 — 27/12/2026
+
+A 6.0.2 corrige três problemas que apareceram no uso: o Otimizar que não voltava depois de desinstalar um jogo da Steam, a mesma atualização oferecida para sempre e o ajuste dos Widgets, que não pegava.
+
+- **Desinstalar um jogo da Steam não prende mais o WinForge:** o pedido vai direto para a Steam, e o WinForge segue assim que o jogo sai do PC, com a Steam aberta ou não. Antes, com ela fechada, ele esperava a Steam inteira fechar. Ela também não abre mais como Administrador. O mesmo no Ubisoft Connect.
+- **Nenhum instalador segura o Otimizar:** se um instalador ou desinstalador fica aberto ou parado, o WinForge percebe, segue para o próximo e diz o que houve. Vale para instalar, atualizar e desinstalar programas, para os navegadores, para a restauração do backup e para Remover aplicativos do Windows.
+- **Atualizado só quando a versão muda:** depois de atualizar, o WinForge confere a versão instalada. Se o instalador termina e ela continua a mesma, como acontece com o Logitech G HUB, ele diz isso em vez de "atualizado".
+- **A atualização que não pega não volta toda vez:** ela sai do Otimizar, de Atualizar todos, do Verificar o PC e do monitor, com uma linha que diz por quê. Em Atualizar programas > Escolher quais atualizar, dá para tentar de novo; e, quando sai outra versão, ela volta sozinha.
+- **Desativar os Widgets saiu:** o Windows 11 recusa essa mudança de qualquer programa, e o ajuste voltava desmarcado toda vez. Para tirar o botão deles, use Configurações > Personalização > Barra de tarefas. Num PC em que ele já está em uso, a chave continua lá, para desfazer.
+- **O que o Windows recusa não é recomendado de novo:** um ajuste que ele não deixa mudar neste PC sai das listas.
+- **O andamento sem o 0% parado:** com um programa só, a barra mostra que algo está andando. E o WinForge pisca na barra de tarefas quando espera uma resposta com outra janela na frente.
+
 ## 6.0.1 — 26/12/2026
 
 A 6.0.1 faz menos trabalho ao abrir, não deixa a janela parada à espera do Windows, termina cada ação com um resultado mais curto, fecha uma brecha de segurança e deixa o monitor e a atualização mais confiáveis.

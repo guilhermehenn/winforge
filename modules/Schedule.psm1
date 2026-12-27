@@ -1361,13 +1361,25 @@ function Get-WinForgeLimitedRunProcess {
 
 function Stop-WinForgeLimitedRunProcess {
     # Encerra o script e o que ele abriu (o winget, o desinstalador): o Parar vale também para o que roda sem
-    # Administrador. Pelo taskkill do Windows, que segue a árvore de processos; sem ele, ao menos o script. O WinForge
-    # elevado roda o taskkill: o caminho vem da pasta do Windows que ele mesmo informa (Get-WinForgeWindowsFolder), e não
-    # da variável SystemRoot, que um programa da conta troca sem pedir Administrador.
-    param ([Parameter(Mandatory)]$Process)
+    # Administrador. Pela árvore de processos (Get-WinForgeDescendantProcesses), que deixa de fora os iniciadores de jogos;
+    # sem essa leitura, pelo taskkill do Windows; sem ele, ao menos o script. O WinForge elevado roda o taskkill: o caminho
+    # vem da pasta do Windows que ele mesmo informa (Get-WinForgeWindowsFolder), e não da variável SystemRoot, que um
+    # programa da conta troca sem pedir Administrador. -Alone: só o script, sem o que ele abriu.
+    param (
+        [Parameter(Mandatory)]$Process,
+        [switch]$Alone
+    )
 
     try {
         if ($Process.HasExited) { return }
+
+        $rows = @(if (-not $Alone) { Get-WinForgeProcessRow })
+
+        if ($Alone -or @($rows | Where-Object { [int]$_.ProcessId -eq [int]$Process.Id }).Count -gt 0) {
+            if (-not $Alone) { [void](Stop-WinForgeChildTools -Processes @(Get-WinForgeDescendantProcesses -RootId ([int]$Process.Id) -Rows $rows)) }
+            Stop-Process -Id $Process.Id -Force -ErrorAction Stop
+            return
+        }
 
         $taskkill = [System.IO.Path]::Combine((Get-WinForgeWindowsFolder), "System32", "taskkill.exe")
 
@@ -1452,13 +1464,16 @@ function Invoke-WinForgeLimited {
     Get-WinForgeLimitedRunState = "Available".
     Devolve Ran ($true quando o programa rodou até o fim), ExitCode, Lines e, quando ele não rodou, Reason (o motivo, numa
     frase). O Parar (ou a janela fechada no meio) encerra o script e o que ele abriu; a tarefa e a pasta sempre saem.
+    -Watch: a cada segundo, diz se ainda vale esperar, como em Invoke-WinForgeWatchedNative (RootId é o processo do
+    script). Uma palavra termina a espera: só o programa é encerrado, Ran fica $true, ExitCode, $null, e Verdict, a palavra.
     #>
     param (
         [Parameter(Mandatory)][string]$FilePath,
-        [string[]]$Arguments = @()
+        [string[]]$Arguments = @(),
+        [scriptblock]$Watch = $null
     )
 
-    $outcome = [PSCustomObject]@{ Ran = $false; ExitCode = $null; Lines = @(); Reason = "" }
+    $outcome = [PSCustomObject]@{ Ran = $false; ExitCode = $null; Lines = @(); Reason = ""; Verdict = "" }
     $root = [string](Get-WinForgeAppRoot)
     $runner = Join-Path $root "WinForge.Unelevated.ps1"
 
@@ -1501,6 +1516,9 @@ function Invoke-WinForgeLimited {
     $finished = $false
     $process = $null
     $since = Get-Date
+    $silence = [System.Diagnostics.Stopwatch]::StartNew()
+    $checked = [System.Diagnostics.Stopwatch]::StartNew()
+    $seen = 0
 
     try {
         try {
@@ -1561,6 +1579,25 @@ function Invoke-WinForgeLimited {
                 Read-WinForgeLimitedRunOutput -State $state -Final
                 $outcome.Reason = (Get-WinForgeText 'a execução terminou sem dizer o resultado')
                 break
+            }
+            elseif ($null -ne $Watch -and $checked.ElapsedMilliseconds -ge 1000) {
+                $checked.Restart()
+                if ($state.Lines.Count -ne $seen) { $seen = $state.Lines.Count; $silence.Restart() }
+
+                $verdict = [string](& $Watch @{ Seconds = $clock.Elapsed.TotalSeconds; QuietSeconds = $silence.Elapsed.TotalSeconds; RootId = [int]$process.Id })
+
+                if ($verdict) {
+                    # Só o programa sai: sem ele, o script grava o resultado e termina. Se o que ficou aberto segura a saída,
+                    # o script também sai, sozinho. Nada mais a encerrar no finally.
+                    Stop-WinForgeStartedTool -FilePath $FilePath -RootId ([int]$process.Id)
+                    if (-not $process.WaitForExit(5000)) { Stop-WinForgeLimitedRunProcess -Process $process -Alone }
+
+                    $finished = $true
+                    Read-WinForgeLimitedRunOutput -State $state -Final
+                    $outcome.Ran = $true
+                    $outcome.Verdict = $verdict
+                    break
+                }
             }
 
             Start-Sleep -Milliseconds $script:WinForgeLimitedPollMilliseconds

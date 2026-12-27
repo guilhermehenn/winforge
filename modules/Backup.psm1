@@ -1250,15 +1250,18 @@ function Restore-WinForgeBackupPrograms {
     Write-Host ""
     Write-Progress -Activity (Get-WinForgeText 'Reinstalando os programas') -Status (Get-WinForgeText 'o winget instala um programa por vez; pode levar bastante tempo')
 
+    # Um instalador parado (uma janela escondida esperando um clique) é fechado, e o winget segue para o próximo da lista.
+    $wait = New-WinForgeWingetWaitState -Operation Batch
+
     try {
-        $exitCode = Invoke-WinForgeNative -FilePath "winget" -Arguments $arguments -IgnoreExitCode -PassThru
+        $run = Invoke-WinForgeWatchedNative -FilePath "winget" -Arguments $arguments -Watch { param ($State) Get-WinForgeWingetVerdict -Wait $wait -State $State }
     }
     finally {
         Write-Progress -Activity (Get-WinForgeText 'Reinstalando os programas') -Completed
     }
 
     # Os mesmos códigos das outras telas de programas: "já estava instalado" não é problema.
-    $exitResult = Get-WinForgeWingetExitResult -ExitCode $exitCode
+    $exitResult = Get-WinForgeWingetRunResult -Run $run -Wait $wait
     # A marca de "já instalado" das telas de instalar é lida de novo.
     Clear-WinForgeInstalledWingetIdsCache
 

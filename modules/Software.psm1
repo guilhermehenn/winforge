@@ -1055,19 +1055,705 @@ function Wait-WinForgeUninstallResults {
 }
 
 
+# ---------------------------------------------------------------------------
+# A espera pelo winget: nunca sem fim
+# ---------------------------------------------------------------------------
+
+# Quanto a espera por um instalador ou desinstalador vai, em segundos (Get-WinForgeWingetVerdict).
+$script:WinForgeWingetWait = @{
+    # Desinstalar: o programa já saiu do registro, e o desinstalador continua aberto. Ele ainda pode estar apagando pastas;
+    # um iniciador de jogos só continua aberto porque é um programa que a pessoa usa.
+    Gone         = 60
+    LauncherGone = 3
+
+    # Desinstalar: um iniciador espera a pessoa confirmar na janela dele, e um desinstalador, na dele (nada se mexe). O
+    # iniciador que nem abriu depois de receber o pedido não vai abrir: o winget tenta.
+    LauncherOpen = 20
+    Launcher     = 120
+    AskIdle      = 300
+
+    # Instalar e atualizar: a versão nova já está no registro, e o instalador continua aberto (abriu o programa novo, por
+    # exemplo, e espera ele fechar).
+    Updated      = 300
+
+    # Instalar e atualizar: nada se mexe (processador, disco e rede) no instalador: uma janela escondida espera um clique.
+    Idle         = 600
+
+    # O limite de tudo: sem uma linha do winget nesse tempo. A Microsoft Store baixa e instala por um serviço do Windows,
+    # sem movimento que dê para medir daqui, e tem um limite só dela.
+    Silent       = 7200
+    Store        = 3600
+
+    # De quanto em quanto tempo o movimento é medido.
+    Measure      = 30
+}
+
+# Quanto o atualizador do Edge ou do Chrome pode levar: ele baixa e instala por um serviço do Windows, e o movimento não
+# aparece no processo que o WinForge espera.
+$script:WinForgeBrowserUpdateSeconds = 1800
+
+
+function Get-WinForgeProgramNameKey {
+    # O nome de um programa sem os números da versão, para reconhecer o mesmo programa depois de atualizado ("Python 3.12.4
+    # (64-bit)" e "Python 3.12.5 (64-bit)"). Um nome que é quase só número volta inteiro.
+    param ([string]$Name)
+
+    $whole = ([string]$Name).Trim().ToLowerInvariant()
+    $key = ([regex]::Replace($whole, '\d+(\.\d+)*', '') -replace '[\s()_-]+', ' ').Trim()
+
+    if ($key.Length -lt 3) { return $whole }
+
+    return $key
+}
+
+
+function Get-WinForgePackageArpEntries {
+    <#
+    As entradas do registro de um pacote do winget, entre as de Get-WinForgeArpEntries: a do ID local (ARP\) ou, para um
+    pacote de uma fonte, as do mesmo nome (sem a versão; um nome que a tabela cortou vale pelo começo). Vazio para os
+    aplicativos da Microsoft Store (MSIX\), que não ficam no registro. -Exact (desinstalar): havendo entradas com o nome
+    inteiro igual, só elas (duas versões do Python instaladas são dois programas).
+    #>
+    param (
+        [Parameter(Mandatory)]$Package,
+        [AllowEmptyCollection()][object[]]$Entries = @(),
+        [switch]$Exact
+    )
+
+    $id = [string](Get-WinForgeJsonValue -Object $Package -Name "Id" -Default "")
+    if ($id -match '^ARP\\') { return @(Find-WinForgeArpEntry -Id $id -Entries $Entries | Where-Object { $null -ne $_ }) }
+    if ($id -match '^MSIX\\') { return @() }
+
+    $name = [string](Get-WinForgeJsonValue -Object $Package -Name "Nome" -Default "")
+
+    if ($Exact) {
+        $same = @($Entries | Where-Object { $null -ne $_ -and (Test-WinForgeWingetTextMatch -Listed ([string]$_.DisplayName) -Wanted $name) })
+        if ($same.Count -gt 0) { return $same }
+    }
+
+    $cut = Test-WinForgeWingetIdTruncated -Id $name
+    $key = Get-WinForgeProgramNameKey -Name (Get-WinForgeTruncatedPrefix -Text $name)
+    if (-not $key) { return @() }
+
+    return @(
+        foreach ($entry in $Entries) {
+            if ($null -eq $entry -or [string]::IsNullOrWhiteSpace([string]$entry.DisplayName)) { continue }
+
+            $candidate = Get-WinForgeProgramNameKey -Name ([string]$entry.DisplayName)
+            if ($candidate -eq $key -or ($cut -and $candidate.StartsWith($key, [StringComparison]::Ordinal))) { $entry }
+        }
+    )
+}
+
+
+function Get-WinForgeArpSignature {
+    # As entradas do registro de um programa, com a versão de cada uma, numa frase que muda quando o programa é atualizado.
+    param ([AllowEmptyCollection()][object[]]$Entries = @())
+
+    return ((@($Entries | Where-Object { $null -ne $_ } | ForEach-Object { "$($_.Scope)|$($_.Wow)|$($_.KeyName)|$($_.DisplayVersion)" }) | Sort-Object) -join "`n")
+}
+
+
+function Test-WinForgeArpEntryGone {
+    # Se uma entrada de Get-WinForgeArpEntries já não está no registro (ou ficou sem nome, como alguns desinstaladores a
+    # deixam). Sem conseguir ler, $false: nada é dado como removido.
+    param ([Parameter(Mandatory)]$Entry)
+
+    $base = $null
+    $key = $null
+    $sub = $null
+
+    try {
+        $user = ([string]$Entry.Scope -eq "User")
+        $view = $(if ($user) { "Default" } elseif ([bool]$Entry.Wow) { "Registry32" } else { "Registry64" })
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]$(if ($user) { "CurrentUser" } else { "LocalMachine" }), [Microsoft.Win32.RegistryView]$view)
+        $key = $base.OpenSubKey("SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall")
+        if ($null -eq $key) { return $false }
+
+        $sub = $key.OpenSubKey([string]$Entry.KeyName)
+        if ($null -eq $sub) { return $true }
+
+        return [string]::IsNullOrWhiteSpace([string]$sub.GetValue("DisplayName"))
+    }
+    catch {
+        return $false
+    }
+    finally {
+        foreach ($open in @($sub, $key, $base)) { if ($null -ne $open) { $open.Dispose() } }
+    }
+}
+
+
+function Get-WinForgeUninstallLauncher {
+    <#
+    O iniciador de jogos que faz a remoção de um programa (Get-WinForgeLaunchers), pelo comando de desinstalação do
+    registro: Name, Files (os programas dele) e Link, o pedido que o Windows pode entregar a ele
+    ("steam://uninstall/883080"), ou vazio quando o pedido não é um endereço conhecido. $null para um desinstalador comum.
+    #>
+    param ([string]$Command)
+
+    $path = Get-WinForgeUninstallCommandPath -Command $Command
+    if (-not $path) { return $null }
+
+    $file = @($path -split '[\\/]')[-1]
+
+    foreach ($launcher in @(Get-WinForgeLaunchers)) {
+        if ($launcher.Files -notcontains $file) { continue }
+
+        $rest = $Command.Substring($Command.IndexOf($path, [StringComparison]::OrdinalIgnoreCase) + $path.Length).Trim().Trim('"').Trim()
+
+        return [PSCustomObject]@{ Name = [string]$launcher.Name; Files = @($launcher.Files); Link = $(if ($launcher.Link -and $rest -match $launcher.Link) { $rest } else { "" }) }
+    }
+
+    return $null
+}
+
+
+function New-WinForgeWingetWaitState {
+    <#
+    O que a espera por um pacote precisa saber antes de começar (Get-WinForgeWingetVerdict): as entradas dele no registro,
+    a versão de cada uma e, ao desinstalar, se quem remove é um iniciador de jogos. Operation "Batch" é o winget com vários
+    pacotes de uma vez (winget upgrade --all, winget import).
+    #>
+    param (
+        [Parameter(Mandatory)][ValidateSet("Install", "Upgrade", "Uninstall", "Batch")][string]$Operation,
+        $Package = $null
+    )
+
+    $entries = @()
+    $store = $false
+
+    if ($null -ne $Package) {
+        try { $entries = @(Get-WinForgePackageArpEntries -Package $Package -Entries @(Get-WinForgeArpEntries) -Exact:($Operation -eq "Uninstall")) } catch { $entries = @() }
+
+        # A Microsoft Store baixa por um serviço do Windows: sem movimento aqui não quer dizer que nada anda.
+        $store = ([string](Get-WinForgeJsonValue -Object $Package -Name "Id" -Default "") -match '^(MSIX\\|9[A-Z0-9]{11}$|XP[A-Z0-9]{10,}$)' -or [string](Get-WinForgeJsonValue -Object $Package -Name "Fonte" -Default "") -eq "msstore")
+    }
+
+    $launcher = $null
+    if ($Operation -eq "Uninstall" -and $entries.Count -gt 0) { $launcher = Get-WinForgeUninstallLauncher -Command ([string]$entries[0].Command) }
+
+    return @{
+        Operation  = $Operation
+        Package    = $Package
+        Entries    = $entries
+        Signature  = (Get-WinForgeArpSignature -Entries $entries)
+        Launcher   = $launcher
+        Store      = $store
+        GoneAt     = $null
+        UpdatedAt  = $null
+        MovedAt    = 0.0
+        MeasuredAt = 0.0
+        Movement   = $null
+
+        # Se o processo do winget já foi visto nas medidas: sem ele à vista, nada se conclui da falta de movimento.
+        Seen       = $false
+        Closed     = $false
+    }
+}
+
+
+function Test-WinForgeWingetWaitUpdated {
+    # Se a versão do pacote no registro já é outra que a de antes da espera. A versão antiga pode sair antes de a nova
+    # entrar: sem nenhuma entrada, ainda não.
+    param ([Parameter(Mandatory)][hashtable]$Wait)
+
+    try { $now = Get-WinForgeArpSignature -Entries @(Get-WinForgePackageArpEntries -Package $Wait.Package -Entries @(Get-WinForgeArpEntries)) } catch { return $false }
+
+    return ($now -ne "" -and $now -ne [string]$Wait.Signature)
+}
+
+
+function Get-WinForgeToolMovement {
+    <#
+    O que o winget e o que ele abriu gastaram até agora: Cpu (segundos de processador), Bytes (lidos e gravados, inclusive
+    pela rede), Ids (quais processos) e Winget (se o próprio winget ainda roda). O Windows Installer e o instalador de
+    componentes do Windows trabalham por serviços, fora da árvore, e entram pelo nome. $null sem a leitura do WMI.
+    #>
+    param ([int]$RootId = $PID)
+
+    try { $rows = @(Read-WinForgeCim -ClassName Win32_Process -TimeoutSeconds 10) } catch { return $null }
+    if ($rows.Count -eq 0) { return $null }
+
+    $services = @("msiexec.exe", "TiWorker.exe", "TrustedInstaller.exe")
+    $mine = @(Get-WinForgeDescendantProcesses -RootId $RootId -Rows $rows | ForEach-Object { [int]$_.ProcessId })
+    $cpu = 0.0
+    $bytes = 0.0
+    $ids = @()
+
+    foreach ($row in $rows) {
+        if ($mine -notcontains [int]$row.ProcessId -and [string]$row.Name -notin $services) { continue }
+
+        $ids += [int]$row.ProcessId
+        $cpu += ([double](Get-WinForgeJsonValue -Object $row -Name "KernelModeTime" -Default 0) + [double](Get-WinForgeJsonValue -Object $row -Name "UserModeTime" -Default 0)) / 1e7
+        foreach ($name in @("ReadTransferCount", "WriteTransferCount", "OtherTransferCount")) { $bytes += [double](Get-WinForgeJsonValue -Object $row -Name $name -Default 0) }
+    }
+
+    $running = (@($rows | Where-Object { [int]$_.ParentProcessId -eq $RootId -and [string]$_.Name -eq "winget.exe" }).Count -gt 0)
+
+    return [PSCustomObject]@{ Cpu = $cpu; Bytes = $bytes; Ids = (($ids | Sort-Object) -join ","); Winget = $running }
+}
+
+
+function Test-WinForgeToolMoved {
+    # Se algo andou entre duas medidas de Get-WinForgeToolMovement: outro processo, meio segundo de processador ou meio
+    # megabyte. Uma janela parada não chega a isso em 30 segundos. Sem uma das medidas, não se sabe: conta como movimento.
+    param ($Before, $After)
+
+    if ($null -eq $Before -or $null -eq $After) { return $true }
+
+    return ($After.Ids -ne $Before.Ids -or ($After.Cpu - $Before.Cpu) -ge 0.5 -or ($After.Bytes - $Before.Bytes) -ge 512KB)
+}
+
+
+function Get-WinForgeWingetVerdict {
+    <#
+    Se ainda vale esperar pelo winget, a cada segundo (Watch, em Invoke-WinForgeWatchedNative e Invoke-WinForgeLimited).
+    Vazio: continua. Senão, a espera termina com:
+    - Removed (desinstalar): o programa saiu do registro, e o desinstalador continua aberto;
+    - Pending (desinstalar): ele espera a pessoa na janela dele; a conferência da lista pergunta por ele no fim;
+    - Updated (instalar e atualizar): a versão nova já está no registro, e o instalador continua aberto;
+    - Ended (instalar e atualizar): o winget já saiu, e o que ele abriu ainda segura a saída dele;
+    - Silent: o limite de tudo.
+    Um instalador em que nada se mexe é fechado (o winget segue sozinho, com o erro dele, para o próximo pacote de uma
+    lista): Closed fica $true.
+    #>
+    param (
+        [Parameter(Mandatory)][hashtable]$Wait,
+        [Parameter(Mandatory)][hashtable]$State
+    )
+
+    $limit = $script:WinForgeWingetWait
+    $now = [double]$State.Seconds
+
+    if ([double]$State.QuietSeconds -ge $(if ($Wait.Store) { $limit.Store } else { $limit.Silent })) { return "Silent" }
+
+    if ($Wait.Operation -eq "Uninstall") {
+        if ($Wait.Entries.Count -gt 0) {
+            if (@($Wait.Entries | Where-Object { -not (Test-WinForgeArpEntryGone -Entry $_) }).Count -gt 0) { $Wait.GoneAt = $null }
+            elseif ($null -eq $Wait.GoneAt) { $Wait.GoneAt = $now }
+
+            if ($null -ne $Wait.GoneAt) {
+                if (($now - $Wait.GoneAt) -ge $(if ($null -ne $Wait.Launcher) { $limit.LauncherGone } else { $limit.Gone })) { return "Removed" }
+                return ""
+            }
+        }
+
+        if ($null -ne $Wait.Launcher) { return $(if ($now -ge $limit.Launcher) { "Pending" } else { "" }) }
+    }
+
+    if (($now - $Wait.MeasuredAt) -lt $limit.Measure) { return "" }
+
+    $Wait.MeasuredAt = $now
+
+    if ($Wait.Operation -in @("Install", "Upgrade") -and $null -ne $Wait.Package) {
+        if ($null -eq $Wait.UpdatedAt -and (Test-WinForgeWingetWaitUpdated -Wait $Wait)) { $Wait.UpdatedAt = $now }
+        if ($null -ne $Wait.UpdatedAt -and ($now - $Wait.UpdatedAt) -ge $limit.Updated) { return "Updated" }
+    }
+
+    if ($Wait.Store -and $Wait.Operation -ne "Uninstall") { return "" }
+
+    $movement = Get-WinForgeToolMovement -RootId ([int]$State.RootId)
+
+    # Uma linha nova do winget também é movimento.
+    if (-not $Wait.Seen -or (Test-WinForgeToolMoved -Before $Wait.Movement -After $movement) -or [double]$State.QuietSeconds -lt $limit.Measure) { $Wait.MovedAt = $now }
+
+    # Visto antes e fora das duas últimas medidas, o winget já terminou.
+    $left = ($Wait.Seen -and $null -ne $movement -and -not $movement.Winget -and $null -ne $Wait.Movement -and -not $Wait.Movement.Winget)
+    if ($null -ne $movement -and $movement.Winget) { $Wait.Seen = $true }
+
+    $Wait.Movement = $movement
+    if ($left) { return $(if ($Wait.Operation -eq "Uninstall") { "Pending" } else { "Ended" }) }
+
+    $still = $now - $Wait.MovedAt
+
+    if ($Wait.Operation -eq "Uninstall") { return $(if ($still -ge $limit.AskIdle) { "Pending" } else { "" }) }
+    if ($still -lt $limit.Idle) { return "" }
+
+    Write-WinForgeStatus -Type Warning -Message (Get-WinForgeText 'O instalador ficou {0} minutos sem se mexer e foi fechado.' "$([int][Math]::Round($limit.Idle / 60))")
+    Stop-WinForgeIdleInstaller -RootId ([int]$State.RootId)
+    $Wait.Closed = $true
+    $Wait.MovedAt = $now
+
+    return ""
+}
+
+
+function Stop-WinForgeIdleInstaller {
+    # Fecha o que o winget abriu (o instalador parado), e não o winget: ele recebe o erro do instalador e termina, ou segue
+    # para o próximo pacote.
+    param ([Parameter(Mandatory)][int]$RootId)
+
+    $rows = @(Get-WinForgeProcessRow)
+
+    foreach ($winget in @($rows | Where-Object { [int]$_.ParentProcessId -eq $RootId -and [string]$_.Name -eq "winget.exe" })) {
+        $opened = @(Get-WinForgeDescendantProcesses -RootId ([int]$winget.ProcessId) -Rows $rows)
+        if ($opened.Count -gt 0) { [void](Stop-WinForgeChildTools -Processes $opened) }
+    }
+}
+
+
+function Get-WinForgeWingetRunResult {
+    <#
+    O WinForge.Result de um pacote depois da espera (Run, com ExitCode e Verdict): o do código de saída
+    (Get-WinForgeWingetExitResult) ou, quando a espera terminou antes do winget, o do motivo. Data leva ExitCode e Verdict.
+    Um programa que saiu do registro ou que espera a pessoa conta como feito até a lista do winget dizer outra coisa
+    (Wait-WinForgeUninstallResults).
+    #>
+    param (
+        [Parameter(Mandatory)]$Run,
+        [Parameter(Mandatory)][hashtable]$Wait
+    )
+
+    $verdict = [string]$Run.Verdict
+
+    # Sem o código de saída, uma atualização é conferida pela versão; o resto, pelo que entrou no registro.
+    if ($verdict -eq "Ended" -and $Wait.Operation -ne "Upgrade" -and ($null -eq $Wait.Package -or -not (Test-WinForgeWingetWaitUpdated -Wait $Wait))) {
+        return (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'a execução terminou sem dizer o resultado') -Data @{ Verdict = $verdict })
+    }
+
+    if (-not $verdict) {
+        $result = Get-WinForgeWingetExitResult -ExitCode ([int]$Run.ExitCode)
+
+        if ($Wait.Closed -and $result.Kind -eq "Failed") {
+            $result = New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'o instalador ficou {0} minutos sem se mexer e foi fechado' "$([int][Math]::Round($script:WinForgeWingetWait.Idle / 60))")
+        }
+
+        if ($result.Data -is [hashtable]) { $result.Data["ExitCode"] = [int]$Run.ExitCode }
+
+        return $result
+    }
+
+    if ($verdict -eq "Silent" -and $Wait.Operation -ne "Uninstall") {
+        $limit = $(if ($Wait.Store) { $script:WinForgeWingetWait.Store } else { $script:WinForgeWingetWait.Silent })
+
+        return (New-WinForgeResult -Kind Failed -Detail (Get-WinForgeText 'o instalador não terminou em {0} minutos' "$([int][Math]::Round($limit / 60))") -Data @{ Verdict = $verdict })
+    }
+
+    return (New-WinForgeResult -Kind Ok -Data @{ Verdict = $verdict })
+}
+
+
+function Invoke-WinForgeLauncherUninstall {
+    <#
+    Desinstala um jogo pelo iniciador dele (a Steam, o Ubisoft Connect): o pedido vai pelo Explorador
+    (Start-WinForgeShellOpen), que o entrega ao iniciador como se a pessoa clicasse em Desinstalar no Windows. Pelo winget,
+    um iniciador que estava fechado abriria como Administrador, e a espera seria pelo iniciador inteiro, que continua
+    aberto depois. Aqui, quem diz que terminou é o registro do Windows: o jogo sai de lá, e o WinForge segue.
+    Wait: New-WinForgeWingetWaitState. Devolve o WinForge.Result, como Get-WinForgeWingetRunResult, ou $null quando o
+    iniciador nem abriu (o Windows não entregou o pedido): quem chama usa o winget.
+    #>
+    param ([Parameter(Mandatory)][hashtable]$Wait)
+
+    $link = [string]$Wait.Launcher.Link
+
+    Write-WinForgeCommand -Command "explorer.exe `"$link`""
+    Write-Host ""
+
+    try {
+        Start-WinForgeShellOpen -Target $link
+    }
+    catch {
+        Write-Verbose "O pedido não foi entregue ao iniciador: $($_.Exception.Message)"
+        return $null
+    }
+
+    $names = @($Wait.Launcher.Files | ForEach-Object { [System.IO.Path]::GetFileNameWithoutExtension([string]$_) })
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $opened = $false
+    $verdict = ""
+
+    while (-not $verdict) {
+        Start-Sleep -Milliseconds 500
+        $verdict = Get-WinForgeWingetVerdict -Wait $Wait -State @{ Seconds = $clock.Elapsed.TotalSeconds; QuietSeconds = 0.0; RootId = $PID }
+
+        if (-not $verdict -and -not $opened -and $null -eq $Wait.GoneAt -and $clock.Elapsed.TotalSeconds -ge $script:WinForgeWingetWait.LauncherOpen) {
+            $opened = (@(Get-Process -Name $names -ErrorAction SilentlyContinue).Count -gt 0)
+            if (-not $opened) { return $null }
+        }
+    }
+
+    return (Get-WinForgeWingetRunResult -Run ([PSCustomObject]@{ ExitCode = $null; Verdict = $verdict }) -Wait $Wait)
+}
+
+
+# ---------------------------------------------------------------------------
+# As atualizações que não pegam
+# ---------------------------------------------------------------------------
+
+# As esperas (em segundos) antes de conferir de novo um programa que o instalador deu como atualizado e que o winget ainda
+# mostra na versão antiga: alguns instaladores terminam a troca depois de sair.
+$script:WinForgeUpgradeRecheckDelays = @(5, 10, 20)
+
+# As recusas do winget que não mudam tentando de novo: a versão nova não serve para este PC, usa outro tipo de instalador,
+# não atualiza por cima, ou uma política a impede. "NoId": o winget mostrou o ID cortado, e não há como pedir a atualização.
+$script:WinForgeUpgradeRefusals = @("NoId", "0x8A15002B", "0x8A150113", "0x8A150114", "0x8A15008E", "0x8A15003A", "0x8A15010F", "0x8A15001B", "0x8A15001C")
+
+# As falhas de momento: o programa aberto, sem internet, sem espaço, outra instalação andando, a instalação cancelada,
+# falta reiniciar. Não contam contra o programa.
+$script:WinForgeUpgradeMoments = @("0x8A150101", "0x8A150102", "0x8A150103", "0x8A150105", "0x8A150106", "0x8A150107", "0x8A15010A", "0x8A15010C", "0x8A150111", "0x8A150008", "0x80072EE7", "0x80072EFD", "0x80072EE2")
+
+
+function Get-WinForgeStuckUpgrades {
+    <#
+    As atualizações que o WinForge já tentou neste PC e que não pegaram (a preferência StuckUpgrades): Id, Name, Installed e
+    Available (as versões da tentativa), Reason ("SameVersion": o instalador terminou, e a versão não mudou; senão, o código
+    do winget), Attempts e At. Só as que já se sabe que não adianta repetir: a versão que não mudou, uma recusa do winget
+    ou a segunda falha seguida. -All: também as que falharam uma vez só.
+    #>
+    param ([switch]$All)
+
+    $list = @(Get-WinForgeSetting -Name "StuckUpgrades" -Default @() | Where-Object { $null -ne $_ -and [string](Get-WinForgeJsonValue -Object $_ -Name "Id" -Default "") })
+    if ($All) { return $list }
+
+    return @($list | Where-Object {
+            $reason = [string](Get-WinForgeJsonValue -Object $_ -Name "Reason" -Default "")
+            $reason -eq "SameVersion" -or $reason -in $script:WinForgeUpgradeRefusals -or (Get-WinForgeStuckAttempts -Entry $_) -ge 2
+        })
+}
+
+
+function Get-WinForgeStuckAttempts {
+    # Quantas vezes seguidas uma atualização falhou (Attempts); um valor que não é um número conta como uma.
+    param ([Parameter(Mandatory)]$Entry)
+
+    $count = 0
+    if (-not [int]::TryParse([string](Get-WinForgeJsonValue -Object $Entry -Name "Attempts" -Default 1), [ref]$count)) { return 1 }
+
+    return [Math]::Max(1, $count)
+}
+
+
+function Select-WinForgeStuckUpgrades {
+    <#
+    Separa as linhas do "winget upgrade" (Nome, Id, Versao, Disponivel): Offered, o que vale atualizar, e Stuck, o que já foi
+    tentado neste PC com as mesmas versões e não pegou (Get-WinForgeStuckUpgrades), cada um com o motivo em Motivo. Com uma
+    versão nova publicada, ou com o programa em outra versão, ele volta para Offered.
+    #>
+    param ([AllowEmptyCollection()][object[]]$Packages = @())
+
+    $known = @(Get-WinForgeStuckUpgrades)
+    $offered = @()
+    $stuck = @()
+
+    foreach ($package in @($Packages | Where-Object { $null -ne $_ })) {
+        $entry = @($known | Where-Object {
+                [string]$_.Id -eq [string]$package.Id -and
+                [string](Get-WinForgeJsonValue -Object $_ -Name "Installed" -Default "") -eq [string]$package.Versao -and
+                [string](Get-WinForgeJsonValue -Object $_ -Name "Available" -Default "") -eq [string]$package.Disponivel
+            }) | Select-Object -First 1
+
+        if ($null -eq $entry) { $offered += $package; continue }
+
+        $stuck += ($package | Select-Object *, @{ Name = "Motivo"; Expression = { Get-WinForgeStuckUpgradeText -Entry $entry } })
+    }
+
+    return [PSCustomObject]@{ Offered = $offered; Stuck = $stuck }
+}
+
+
+function Get-WinForgeStuckUpgradeText {
+    # Por que uma atualização ficou de fora, para a linha dela na lista de escolher.
+    param ([Parameter(Mandatory)]$Entry)
+
+    $reason = [string](Get-WinForgeJsonValue -Object $Entry -Name "Reason" -Default "")
+
+    if ($reason -eq "SameVersion") { return (Get-WinForgeText 'já tentado: a versão não mudou') }
+    if ($reason -eq "0x8A15002B") { return (Get-WinForgeText 'já tentado: o winget diz que a versão nova não serve para este PC') }
+
+    return (Get-WinForgeText 'já tentado: não atualizou')
+}
+
+
+function Write-WinForgeStuckUpgradesNote {
+    # A linha que diz quais programas com versão nova ficaram fora da lista, e por quê.
+    param (
+        [AllowEmptyCollection()][object[]]$Packages = @(),
+        [switch]$CanRetry
+    )
+
+    if ($Packages.Count -eq 0) { return }
+
+    $names = Join-WinForgeShortList -Items @($Packages | ForEach-Object { [string]$_.Nome })
+    $text = Get-WinForgeStuckUpgradesText -Names $names -Count $Packages.Count
+    if ($CanRetry) { $text = "$text $(Get-WinForgeText 'Para tentar de novo, use Escolher quais atualizar.')" }
+
+    Write-WinForgeStatus -Type Info -Message $text
+}
+
+
+function Get-WinForgeStuckUpgradesText {
+    param (
+        [Parameter(Mandatory)][string]$Names,
+        [int]$Count = 1
+    )
+
+    if ($Count -eq 1) { return (Get-WinForgeText '{0} ficou fora da lista: a atualização já foi tentada neste PC e não funcionou. Atualize pelo próprio programa.' "$Names") }
+
+    return (Get-WinForgeText '{0} ficaram fora da lista: a atualização já foi tentada neste PC e não funcionou. Atualize pelos próprios programas.' "$Names")
+}
+
+
+function Save-WinForgeUpgradeOutcomes {
+    <#
+    Guarda o que houve com cada atualização, para não oferecer de novo a que não pega: Outcomes são objetos com Id, Name,
+    Installed, Available e Reason (vazio: atualizou, e o que havia dele sai da lista; "Moment": uma falha de momento, que não
+    muda nada). Vale para as mesmas versões: com outra, a conta começa de novo; sem elas (um ID digitado), nada a guardar.
+    Guarda os 50 mais recentes. Nunca dá erro.
+    #>
+    param ([AllowEmptyCollection()][object[]]$Outcomes = @())
+
+    $rows = @($Outcomes | Where-Object { $null -ne $_ -and [string]$_.Reason -ne "Moment" -and (-not [string]$_.Reason -or ([string]$_.Installed -and [string]$_.Available)) })
+    if ($rows.Count -eq 0) { return }
+
+    try {
+        [void](Invoke-WinForgeStateLock -ScriptBlock {
+                $before = @(Get-WinForgeStuckUpgrades -All)
+                $list = $before
+
+                foreach ($row in $rows) {
+                    $same = @($list | Where-Object { [string]$_.Id -eq [string]$row.Id }) | Select-Object -First 1
+                    $list = @($list | Where-Object { [string]$_.Id -ne [string]$row.Id })
+                    if (-not [string]$row.Reason) { continue }
+
+                    $again = ($null -ne $same -and [string](Get-WinForgeJsonValue -Object $same -Name "Installed" -Default "") -eq [string]$row.Installed -and [string](Get-WinForgeJsonValue -Object $same -Name "Available" -Default "") -eq [string]$row.Available)
+                    $attempts = $(if ($again) { (Get-WinForgeStuckAttempts -Entry $same) + 1 } else { 1 })
+                    $list = @([PSCustomObject]@{
+                            Id = [string]$row.Id; Name = [string]$row.Name; Installed = [string]$row.Installed; Available = [string]$row.Available
+                            Reason = [string]$row.Reason; Attempts = $attempts; At = (Get-Date).ToString("yyyy-MM-dd", [System.Globalization.CultureInfo]::InvariantCulture)
+                        }) + $list
+                }
+
+                if ($list.Count -gt 0 -or $before.Count -gt 0) { [void](Set-WinForgeSetting -Name "StuckUpgrades" -Value @($list | Select-Object -First 50)) }
+            })
+    }
+    catch {
+        Write-Verbose "Não foi possível guardar as atualizações que não pegaram: $($_.Exception.Message)"
+    }
+}
+
+
+function Get-WinForgeUpgradeReason {
+    # O motivo a guardar de uma atualização (Save-WinForgeUpgradeOutcomes) a partir do resultado dela.
+    param ([Parameter(Mandatory)]$Result)
+
+    if ($Result.Kind -ne "Failed") { return "" }
+    if (Test-WinForgeResultFlag -Result $Result -Name "SameVersion") { return "SameVersion" }
+
+    if (Test-WinForgeResultFlag -Result $Result -Name "NotRun") { return "NoId" }
+
+    $verdict = [string](Get-WinForgeResultData -Result $Result -Name "Verdict")
+    if ($verdict) { return $verdict }
+
+    $code = Get-WinForgeResultData -Result $Result -Name "ExitCode"
+    if ($null -eq $code) { return "Moment" }
+
+    $hex = "0x{0:X8}" -f [int]$code
+    if ($hex -in $script:WinForgeUpgradeMoments) { return "Moment" }
+
+    return $hex
+}
+
+
+function Confirm-WinForgeWingetUpgrades {
+    <#
+    A conferência depois de atualizar: um programa só conta como atualizado quando a versão instalada muda. O código de saída
+    sozinho não basta: alguns instaladores (o do Logitech G HUB, por exemplo) terminam com sucesso sem trocar a versão, e o
+    winget ofereceria a mesma atualização para sempre. Results: o resultado de cada pacote, na ordem de Packages; os que já
+    foram vistos na versão nova pelo registro (Data.Confirmed) não precisam da conferência. Para os outros, o "winget
+    upgrade" é lido de novo: o que ele não oferece mais está em dia; o que continua na mesma versão vira Failed, com o
+    motivo (Data.SameVersion). Sem a leitura, vale o que o winget disse.
+    #>
+    param (
+        [Parameter(Mandatory)][object[]]$Packages,
+        [Parameter(Mandatory)][object[]]$Results,
+        [string]$Activity = (Get-WinForgeText 'Atualizando programas')
+    )
+
+    $doubt = @(for ($i = 0; $i -lt $Packages.Count; $i++) {
+            # Só depois de um "Ok": um erro já diz o motivo, e o que pede reinício troca a versão nele.
+            if ($Results[$i].Kind -eq "Ok" -and -not (Test-WinForgeResultFlag -Result $Results[$i] -Name "Confirmed")) { $i }
+        })
+
+    if ($doubt.Count -eq 0) { return $Results }
+
+    $getStill = {
+        param ($Current)
+
+        foreach ($i in $doubt) {
+            $row = @($Current | Where-Object { Test-WinForgeWingetTextMatch -Listed ([string]$_.Id) -Wanted ([string]$Packages[$i].Id) }) | Select-Object -First 1
+            if ($null -eq $row) { continue }
+
+            $before = [string](Get-WinForgeJsonValue -Object $Packages[$i] -Name "Versao" -Default "")
+            $asked = [string](Get-WinForgeJsonValue -Object $Packages[$i] -Name "Disponivel" -Default "")
+
+            # Em outra versão, ele mudou (e pode haver uma mais nova ainda); oferecendo outra, é uma versão que saiu agora.
+            if (($before -and $before -ne [string]$row.Versao) -or ($asked -and $asked -ne [string]$row.Disponivel)) { continue }
+
+            [PSCustomObject]@{ Index = $i; Row = $row }
+        }
+    }
+
+    Write-Progress -Activity $Activity -Status (Get-WinForgeText 'conferindo as versões')
+    $rows = Read-WinForgeWingetUpgradeRows
+    if ($null -eq $rows) { return $Results }
+
+    $still = @(& $getStill $rows)
+
+    foreach ($delay in @($script:WinForgeUpgradeRecheckDelays)) {
+        # O que o winget diz que não serve para este PC não muda esperando.
+        if (@($still | Where-Object { [int](Get-WinForgeResultData -Result $Results[$_.Index] -Name "ExitCode") -ne -1978335189 }).Count -eq 0) { break }
+
+        Write-Progress -Activity $Activity -Status (Get-WinForgeText 'esperando o instalador terminar')
+        Start-Sleep -Seconds ([int]$delay)
+        $next = Read-WinForgeWingetUpgradeRows
+        if ($null -eq $next) { break }
+
+        $still = @(& $getStill $next)
+    }
+
+    $final = @($Results)
+
+    foreach ($item in $still) {
+        $code = Get-WinForgeResultData -Result $Results[$item.Index] -Name "ExitCode"
+        $refused = ([int]$code -eq -1978335189)
+        $detail = $(if ($refused) { (Get-WinForgeText 'o winget oferece a versão {0}, mas diz que ela não serve para este PC' "$($item.Row.Disponivel)") } else { (Get-WinForgeText 'o instalador terminou, mas a versão instalada continua a mesma ({0}); atualize pelo próprio programa' "$($item.Row.Versao)") })
+        $result = New-WinForgeResult -Kind Failed -Detail $detail -Data @{ ExitCode = $code; SameVersion = (-not $refused) }
+        $result.Etapa = [string]$Packages[$item.Index].Nome
+        $final[$item.Index] = $result
+    }
+
+    return $final
+}
+
+
+function Read-WinForgeWingetUpgradeRows {
+    # As linhas do "winget upgrade", lidas agora; vazio quando não há o que atualizar e $null sem uma resposta legível.
+    $received = Receive-WinForgeWingetRead -Task (Start-WinForgeWingetUpgradeRead)
+    if ($null -eq $received.Run) { return $null }
+    if (Test-WinForgeWingetNoUpgradeOutput -OutputText $received.Run.Text -ExitCode $received.Run.ExitCode) { return ,@() }
+
+    $rows = @(ConvertFrom-WinForgeWingetTable -Lines $received.Run.Lines)
+    if ($rows.Count -eq 0) { return $null }
+
+    return ,$rows
+}
+
+
 function Invoke-WinForgeWingetUserScope {
     <#
     O que fazer quando o winget recusou um pacote por ele ser só da conta da pessoa (0x8A15007D): a recusa vem antes de
     qualquer mudança, e o mesmo comando roda de novo com a conta dela, sem Administrador (Invoke-WinForgeLimited), quando
     dá (Get-WinForgeLimitedRunState). Quando não dá, o resultado diz por quê, com o que fazer. Name: o nome do programa;
-    Arguments: os do winget. Devolve o WinForge.Result do pacote (Data.ExitCode e, quando rodou sem Administrador,
-    Data.Unelevated).
+    Arguments: os do winget; Wait: o que a espera precisa saber (New-WinForgeWingetWaitState). Devolve o WinForge.Result do
+    pacote (Data.ExitCode e, quando rodou sem Administrador, Data.Unelevated).
     Nunca roda como Administrador o desinstalador gravado no registro da conta: é o que o winget bloqueia, porque qualquer
     programa da conta pode trocá-lo.
     #>
     param (
         [Parameter(Mandatory)][string]$Name,
-        [Parameter(Mandatory)][string[]]$Arguments
+        [Parameter(Mandatory)][string[]]$Arguments,
+        [Parameter(Mandatory)][hashtable]$Wait
     )
 
     $code = "0x{0:X8}" -f $script:WinForgeWingetUserScopeCode
@@ -1094,24 +1780,25 @@ function Invoke-WinForgeWingetUserScope {
     Write-WinForgeCommand -Command "winget $($Arguments -join ' ')"
     Write-Host ""
 
-    $run = Invoke-WinForgeLimited -FilePath "winget" -Arguments $Arguments
+    # A espera começa de novo, com outro processo.
+    $Wait.MovedAt = 0.0
+    $Wait.MeasuredAt = 0.0
+    $Wait.Movement = $null
+    $Wait.Seen = $false
+    $run = Invoke-WinForgeLimited -FilePath "winget" -Arguments $Arguments -Watch { param ($State) Get-WinForgeWingetVerdict -Wait $Wait -State $State }
     Write-Host ""
 
     if (-not $run.Ran) {
         return (& $failed (Get-WinForgeText 'o programa foi instalado só para o seu usuário, e não foi possível rodar o winget sem Administrador ({0}); para continuar sem Administrador, {1}' "$($run.Reason)" "$(Get-WinForgeUnelevatedHint)"))
     }
 
-    if ([int]$run.ExitCode -eq $script:WinForgeWingetUserScopeCode) {
+    if (-not $run.Verdict -and [int]$run.ExitCode -eq $script:WinForgeWingetUserScopeCode) {
         # A mesma recusa, agora sem Administrador: o Windows não deu à tarefa a versão da conta sem Administrador.
         return (& $failed (Get-WinForgeText 'o programa foi instalado só para o seu usuário, e o winget recusou também sem Administrador'))
     }
 
-    $result = Get-WinForgeWingetExitResult -ExitCode ([int]$run.ExitCode)
-
-    if ($result.Data -is [hashtable]) {
-        $result.Data["ExitCode"] = [int]$run.ExitCode
-        $result.Data["Unelevated"] = $true
-    }
+    $result = Get-WinForgeWingetRunResult -Run $run -Wait $Wait
+    if ($result.Data -is [hashtable]) { $result.Data["Unelevated"] = $true }
 
     return $result
 }
@@ -1120,10 +1807,12 @@ function Invoke-WinForgeWingetUserScope {
 function Invoke-WinForgeWingetPackages {
     <#
     Instala, atualiza ou desinstala uma lista de pacotes, um por vez, com resumo no final.
-    Packages: objetos com Id e Nome (e, para atualizar, Disponivel: a versão nova; para desinstalar, Versoes: quantas
-    versões do mesmo ID estão instaladas). Devolve um WinForge.Result: Ok quando todos deram certo (com RebootRequired se
-    algum instalador pediu reinício), Warning quando parte falhou e Failed quando nenhum deu certo. Desinstalar só dá
-    certo quando o programa sai da lista do winget (Wait-WinForgeUninstallResults), não só porque o comando terminou.
+    Packages: objetos com Id e Nome (e, para atualizar, Versao e Disponivel: a versão instalada e a nova; para desinstalar,
+    Versoes: quantas versões do mesmo ID estão instaladas). Devolve um WinForge.Result: Ok quando todos deram certo (com
+    RebootRequired se algum instalador pediu reinício), Warning quando parte falhou e Failed quando nenhum deu certo. O
+    comando terminar não basta: desinstalar só dá certo quando o programa sai da lista do winget
+    (Wait-WinForgeUninstallResults), e atualizar, quando a versão instalada muda (Confirm-WinForgeWingetUpgrades). Nenhum
+    instalador ou desinstalador segura a lista sem fim (Get-WinForgeWingetVerdict).
     #>
     param (
         [Parameter(Mandatory)]
@@ -1135,14 +1824,19 @@ function Invoke-WinForgeWingetPackages {
 
         [switch]$WingetSourceOnly,
 
-        # Recebe os IDs que o winget mudou, um a um, enquanto a lista anda (com o critério de ChangedIds; em Uninstall, os que o
-        # desinstalador deu como feitos): quem chama anota no Histórico de mudanças o que já mudou também quando a lista para
-        # no meio (o Parar, um erro).
-        [System.Collections.IList]$Changed = $null
+        # Recebe os IDs que o winget mudou, um a um, enquanto a lista anda (com o critério de ChangedIds; em Uninstall, os que
+        # começaram a sair, inclusive o de agora): quem chama anota no Histórico de mudanças o que já mudou também quando a
+        # lista para no meio (o Parar, um erro), e ao desinstalar confere antes quais saíram.
+        [System.Collections.IList]$Changed = $null,
+
+        # Os IDs já instalados antes (Get-WinForgeInstalledWingetIds), ao instalar: um deles é atualizado, e a versão é
+        # conferida do mesmo jeito.
+        $Installed = $null
     )
 
     $verbs = Get-WinForgeWingetVerbs -Operation $Operation
     $outcomes = @()
+    $doubts = @()
     $position = 0
 
     # O que está instalado muda daqui em diante: a próxima lista lê de novo.
@@ -1157,44 +1851,66 @@ function Invoke-WinForgeWingetPackages {
             $arguments = Get-WinForgeWingetArguments -Operation $Operation -PackageId $package.Id -WingetSourceOnly:$WingetSourceOnly -Source $source -AllVersions:$allVersions
 
             # O andamento vai para a barra de progresso (na janela, o texto ao lado da barra). Um desinstalador pode abrir a
-            # própria janela, que espera a pessoa.
-            $status = (Get-WinForgeText '{0} de {1}: {2}' "$position" "$($Packages.Count)" "$name")
-            if ($Operation -eq "Uninstall") { $status += (Get-WinForgeText ' · se abrir uma janela, conclua nela') }
-            Write-Progress -Activity $verbs.Activity -Status $status -PercentComplete ([int](($position - 1) * 100 / $Packages.Count))
+            # própria janela, que espera a pessoa. Com um programa só não há conta a fazer: "0%" do começo ao fim pareceria
+            # parado.
+            $wait = New-WinForgeWingetWaitState -Operation $Operation -Package $package
+            $status = $(if ($Packages.Count -gt 1) { (Get-WinForgeText '{0} de {1}: {2}' "$position" "$($Packages.Count)" "$name") } else { $name })
+            if ($null -ne $wait.Launcher) { $status += (Get-WinForgeText ' · confirme na janela do programa {0}' "$($wait.Launcher.Name)") }
+            elseif ($Operation -eq "Uninstall") { $status += (Get-WinForgeText ' · se abrir uma janela, conclua nela') }
+
+            $progress = @{ Activity = $verbs.Activity; Status = $status }
+            if ($Packages.Count -gt 1) { $progress.PercentComplete = [int](($position - 1) * 100 / $Packages.Count) }
+            Write-Progress @progress
+
+            if ($Operation -eq "Uninstall" -and $null -ne $Changed) { [void]$Changed.Add([string]$package.Id) }
+
+            $result = $null
 
             if (Test-WinForgeWingetIdTruncated -Id $package.Id) {
                 # O comando com o ID cortado só daria "pacote não encontrado": a linha diz o que fazer.
                 $result = New-WinForgeResult -Kind Failed -Detail $verbs.Truncated -Data @{ NotRun = $true }
             }
-            else {
+            elseif ($null -ne $wait.Launcher -and $wait.Launcher.Link) {
+                Write-Host ""
+                Write-WinForgeStatus -Type Info -Notice -Message (Get-WinForgeText 'Para remover {0}, confirme na janela do programa {1}.' "$name" "$($wait.Launcher.Name)")
+                $result = Invoke-WinForgeLauncherUninstall -Wait $wait
+            }
+
+            if ($null -eq $result) {
                 Write-Host ""
                 Write-WinForgeCommand -Command "winget $($arguments -join ' ')"
                 Write-Host ""
 
-                $exitCode = Invoke-WinForgeNative -FilePath "winget" -Arguments $arguments -IgnoreExitCode -PassThru
+                $run = Invoke-WinForgeWatchedNative -FilePath "winget" -Arguments $arguments -Watch { param ($State) Get-WinForgeWingetVerdict -Wait $wait -State $State }
 
-                if ([int]$exitCode -eq $script:WinForgeWingetUserScopeCode) {
+                if (-not $run.Verdict -and [int]$run.ExitCode -eq $script:WinForgeWingetUserScopeCode) {
                     # Só da conta da pessoa: o winget não o altera como Administrador, e o comando roda de novo sem elevação.
-                    $result = Invoke-WinForgeWingetUserScope -Name $name -Arguments $arguments
+                    $result = Invoke-WinForgeWingetUserScope -Name $name -Arguments $arguments -Wait $wait
                 }
                 else {
-                    $result = Get-WinForgeWingetExitResult -ExitCode $exitCode
-                    if ($result.Data -is [hashtable]) { $result.Data["ExitCode"] = $exitCode }
+                    $result = Get-WinForgeWingetRunResult -Run $run -Wait $wait
                 }
 
                 Write-Host ""
             }
 
             $result.Etapa = $name
+            $updating = ($Operation -eq "Upgrade" -or ($Operation -eq "Install" -and (Test-WinForgeWingetIdInstalled -Installed $Installed -Id ([string]$package.Id))))
 
-            # Ao desinstalar, a linha de cada programa espera a conferência da lista.
-            if ($Operation -ne "Uninstall") {
+            # Uma atualização só conta quando a versão muda. A maioria aparece na hora no registro; as outras esperam a
+            # conferência do fim, com a linha de cada uma. Ao desinstalar, todas esperam a conferência da lista. Ao instalar,
+            # "já estava instalado" não promete versão nova: não há o que conferir.
+            if ($updating -and $result.Kind -eq "Ok" -and $result.Data -is [hashtable] -and (Test-WinForgeWingetWaitUpdated -Wait $wait)) { $result.Data["Confirmed"] = $true }
+
+            $waits = ($Operation -eq "Uninstall" -or ($updating -and $result.Kind -eq "Ok" -and ($Operation -eq "Upgrade" -or -not $result.Detail) -and -not (Test-WinForgeResultFlag -Result $result -Name "Confirmed")))
+
+            if (-not $waits) {
                 Write-WinForgeWingetOutcomeLine -Operation $Operation -Name $name -Result $result -Available ([string](Get-WinForgeJsonValue -Object $package -Name "Disponivel" -Default ""))
+                if ($null -ne $Changed -and ($result.Kind -eq "Warning" -or ($result.Kind -eq "Ok" -and -not $result.Detail))) { [void]$Changed.Add([string]$package.Id) }
             }
 
+            $doubts += $waits
             $outcomes += $result
-
-            if ($null -ne $Changed -and ($result.Kind -eq "Warning" -or ($result.Kind -eq "Ok" -and -not $result.Detail))) { [void]$Changed.Add([string]$package.Id) }
         }
 
         if ($Operation -eq "Uninstall") {
@@ -1203,6 +1919,38 @@ function Invoke-WinForgeWingetPackages {
             foreach ($result in $outcomes) {
                 Write-WinForgeWingetOutcomeLine -Operation $Operation -Name ([string]$result.Etapa) -Result $result
             }
+        }
+        elseif (@($doubts | Where-Object { $_ }).Count -gt 0) {
+            # Só as que esperam: um programa novo não tem versão antiga a comparar.
+            $asked = @(for ($i = 0; $i -lt $outcomes.Count; $i++) { if ($doubts[$i]) { $i } })
+
+            # Ao instalar, a Versao do pacote é a da busca, e não a instalada: basta ele continuar entre os que têm versão nova.
+            $these = @(foreach ($i in $asked) { if ($Operation -eq "Install") { [PSCustomObject]@{ Id = [string]$Packages[$i].Id; Nome = [string]$Packages[$i].Nome } } else { $Packages[$i] } })
+            $checked = @(Confirm-WinForgeWingetUpgrades -Packages $these -Results @($asked | ForEach-Object { $outcomes[$_] }) -Activity $verbs.Activity)
+
+            for ($n = 0; $n -lt $asked.Count; $n++) {
+                $package = $Packages[$asked[$n]]
+
+                # Ao instalar, o programa está no PC; o que não pegou foi a versão nova.
+                if ($Operation -eq "Install" -and $checked[$n].Kind -eq "Failed") {
+                    $checked[$n] = New-WinForgeResult -Kind Ok -Detail (Get-WinForgeText 'já estava instalado, e a versão nova não entrou; atualize pelo próprio programa')
+                    $checked[$n].Etapa = [string]$package.Nome
+                }
+
+                $outcomes[$asked[$n]] = $checked[$n]
+                Write-WinForgeWingetOutcomeLine -Operation $Operation -Name ([string]$package.Nome) -Result $checked[$n] -Available ([string](Get-WinForgeJsonValue -Object $package -Name "Disponivel" -Default ""))
+                if ($null -ne $Changed -and $checked[$n].Kind -eq "Ok" -and -not $checked[$n].Detail) { [void]$Changed.Add([string]$package.Id) }
+            }
+        }
+
+        # A atualização que não pegou não é oferecida de novo para as mesmas versões.
+        if ($Operation -eq "Upgrade") {
+            Save-WinForgeUpgradeOutcomes -Outcomes @(for ($i = 0; $i -lt $outcomes.Count; $i++) {
+                    [PSCustomObject]@{
+                        Id = [string]$Packages[$i].Id; Name = [string]$Packages[$i].Nome; Reason = (Get-WinForgeUpgradeReason -Result $outcomes[$i])
+                        Installed = [string](Get-WinForgeJsonValue -Object $Packages[$i] -Name "Versao" -Default ""); Available = [string](Get-WinForgeJsonValue -Object $Packages[$i] -Name "Disponivel" -Default "")
+                    }
+                })
         }
     }
     finally {
@@ -1514,6 +2262,9 @@ function Get-WinForgeWingetUpgradePlan {
     atualizar", e não uma falha do winget.
     -SkipBrowsers (o Otimizar): Edge, Chrome e Firefox saem da lista, porque a etapa dos navegadores os atualiza pelo
     atualizador de cada um (Test-WinForgeWingetBrowserId).
+    O que já foi tentado neste PC e não pegou, com as mesmas versões (Select-WinForgeStuckUpgrades), também sai de "Atualizar
+    todos", com uma linha que diz quais e por quê (Stuck: os nomes); na tela Atualizar programas, continua na lista de
+    escolher, para tentar de novo.
     -Read (o Otimizar): a consulta já começada em segundo plano (Start-WinForgeWingetUpgradeRead); sem ela (a tela
     Atualizar programas), a consulta começa agora. Nos dois casos ela chega com o prazo dela (Receive-WinForgeWingetRead):
     sem resposta no prazo, ou com a consulta falhando, um erro, como o winget que não lista.
@@ -1580,14 +2331,36 @@ function Get-WinForgeWingetUpgradePlan {
         }
     }
 
+    $listed = ($available.Count -gt 0)
+    $split = Select-WinForgeStuckUpgrades -Packages $available
+    $available = @($split.Offered)
+    $stuck = @($split.Stuck)
+
     Write-Host ""
+
+    # No Otimizar, sem mais nada a atualizar, não há o que perguntar.
+    if ($listed -and $available.Count -eq 0 -and $SkipBrowsers) {
+        Write-WinForgeStuckUpgradesNote -Packages $stuck
+        if ($heldText) { Write-WinForgeStatus -Type Info -Message $heldText }
+        return [PSCustomObject]@{ Action = "NoUpdates"; Ids = @(); Packages = @(); Held = $held; Stuck = @($stuck | ForEach-Object { [string]$_.Nome }) }
+    }
 
     if ($available.Count -gt 0) {
         Write-WinForgeWingetUpgradeList -Packages $available
         if ($heldText) { Write-WinForgeStatus -Type Info -Message $heldText }
+        Write-WinForgeStuckUpgradesNote -Packages $stuck -CanRetry:(-not $SkipBrowsers)
         $options = @(
             @{ Key = "S"; Label = (Get-WinForgeText 'Atualizar todos ({0})' "$($available.Count)"); Accent = $true },
             @{ Key = "E"; Label = (Get-WinForgeText 'Escolher quais atualizar'); Description = (Get-WinForgeText 'marque os programas na lista') },
+            @{ Key = "N"; Label = (Get-WinForgeText 'Não atualizar'); Exit = $true }
+        )
+    }
+    elseif ($listed) {
+        # Só há o que já foi tentado: a pessoa ainda pode tentar de novo.
+        Write-WinForgeStuckUpgradesNote -Packages $stuck
+        if ($heldText) { Write-WinForgeStatus -Type Info -Message $heldText }
+        $options = @(
+            @{ Key = "E"; Label = (Get-WinForgeText 'Tentar de novo'); Description = (Get-WinForgeText 'marque os programas na lista') },
             @{ Key = "N"; Label = (Get-WinForgeText 'Não atualizar'); Exit = $true }
         )
     }
@@ -1609,9 +2382,12 @@ function Get-WinForgeWingetUpgradePlan {
 
     Write-Host ""
 
+    # Os que já foram tentados entram só na lista de escolher, no fim, com o motivo; no Otimizar, ficam de fora.
+    $choices = @(@($available) + @(if (-not $SkipBrowsers) { $stuck }))
+
     while ($true) {
         try {
-            $choice = Read-WinForgeChoice -Message (Get-WinForgeText 'O que deseja atualizar?') -TextPrompt (Get-WinForgeText 'Digite S, E ou N') -ShowMenu -Options $options
+            $choice = Read-WinForgeChoice -Message (Get-WinForgeText 'O que deseja atualizar?') -TextPrompt $(if ($listed -and $available.Count -eq 0) { (Get-WinForgeText 'Digite E ou N') } else { (Get-WinForgeText 'Digite S, E ou N') }) -ShowMenu -Options $options
         }
         catch {
             Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Sem resposta: nenhum programa será atualizado.')
@@ -1626,11 +2402,12 @@ function Get-WinForgeWingetUpgradePlan {
             return [PSCustomObject]@{ Action = "All"; Ids = @(); Packages = $available }
         }
 
-        if ($available.Count -gt 0) {
+        if ($choices.Count -gt 0) {
             $listOptions = @(
-                foreach ($package in $available) {
+                foreach ($package in $choices) {
+                    $why = [string](Get-WinForgeJsonValue -Object $package -Name "Motivo" -Default "")
                     $versions = $(if ([string]::IsNullOrWhiteSpace([string]$package.Disponivel)) { [string]$package.Versao } else { (Get-WinForgeText '{0} para {1}' "$($package.Versao)" "$($package.Disponivel)") })
-                    @{ Key = $package.Id; Label = $package.Nome; Description = "$($package.Id) · $versions" }
+                    @{ Key = $package.Id; Label = $package.Nome; Description = "$($package.Id) · $versions$(if ($why) { " · $why" })" }
                 }
             )
 
@@ -1641,7 +2418,7 @@ function Get-WinForgeWingetUpgradePlan {
                 continue
             }
 
-            return [PSCustomObject]@{ Action = "Ids"; Ids = @($picked); Packages = $available }
+            return [PSCustomObject]@{ Action = "Ids"; Ids = @($picked); Packages = $choices }
         }
 
         Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Para vários programas, separe os IDs por vírgula. Exemplo: Google.Chrome, Notepad++.Notepad++')
@@ -1690,6 +2467,13 @@ function Invoke-WinForgeWingetUpgradePlan {
             # Com programas marcados para não atualizar, "nenhum tem versão nova" não seria verdade: a frase diz quantos
             # ficaram de fora.
             $held = [int](Get-WinForgeJsonValue -Object $Plan -Name "Held" -Default 0)
+            $stuck = @(Get-WinForgeJsonValue -Object $Plan -Name "Stuck" -Default @())
+
+            if ($stuck.Count -gt 0) {
+                return (Set-WinForgeResultView -Result (New-WinForgeResult -Kind Ok -Detail (Get-WinForgeText 'nenhum outro programa tem versão nova')) `
+                        -Headline (Get-WinForgeText 'Nenhum outro programa tem versão nova') -Note (Get-WinForgeStuckUpgradesText -Names (Join-WinForgeShortList -Items $stuck) -Count $stuck.Count))
+            }
+
             $note = $(if ($held -gt 0) { Format-WinForgeCount -Count $held -One (Get-WinForgeText 'programa marcado para não atualizar ficou de fora.') -Many (Get-WinForgeText 'programas marcados para não atualizar ficaram de fora.') } else { (Get-WinForgeText 'Nenhum programa que o winget reconhece tem versão nova.') })
 
             return (Set-WinForgeResultView -Result (New-WinForgeResult -Kind Ok -Detail (Get-WinForgeText 'os programas que o winget reconhece estão em dia')) `
@@ -1720,6 +2504,7 @@ function Invoke-WinForgeWingetUpgradePlan {
                         [PSCustomObject]@{
                             Id         = $id
                             Nome       = $(if ($match) { $match.Nome } else { $id })
+                            Versao     = $(if ($match) { [string]$match.Versao } else { "" })
                             Disponivel = $(if ($match) { [string]$match.Disponivel } else { "" })
                         }
                     }
@@ -1746,6 +2531,12 @@ function Invoke-WinForgeWingetUpgradePlan {
                     Resume-WinForgeStop
                 }
 
+                # Um programa só que não atualizou: o título diz isso, e a frase, por quê.
+                if ($null -ne $result -and $result.Kind -eq "Failed" -and $packages.Count -eq 1) {
+                    $why = ([string](Get-WinForgeResultData -Result $result -Name "Reason")).Trim().TrimEnd(".")
+                    [void](Set-WinForgeResultView -Result $result -Headline (Get-WinForgeText 'O programa não foi atualizado') -Note "$([string]$packages[0].Nome): $why.")
+                }
+
                 # Na janela, tudo certo: o título diz quantos, e a frase, quais.
                 if ($null -ne $result -and $result.Kind -eq "Ok" -and $names.Count -gt 0) {
                     [void](Set-WinForgeResultView -Result $result -Headline (Format-WinForgeCount -Count $names.Count -One (Get-WinForgeText 'programa atualizado') -Many (Get-WinForgeText 'programas atualizados')) `
@@ -1765,9 +2556,12 @@ function Invoke-WinForgeWingetUpgradePlan {
             $script:WinForgeInstalledIdsCache = $null
 
             $exitCode = $null
+            $run = $null
+            $wait = New-WinForgeWingetWaitState -Operation Batch
 
             try {
-                $exitCode = Invoke-WinForgeNative -FilePath "winget" -Arguments $arguments -IgnoreExitCode -PassThru
+                $run = Invoke-WinForgeWatchedNative -FilePath "winget" -Arguments $arguments -Watch { param ($State) Get-WinForgeWingetVerdict -Wait $wait -State $State }
+                $exitCode = $run.ExitCode
                 Suspend-WinForgeStop
             }
             finally {
@@ -1781,7 +2575,7 @@ function Invoke-WinForgeWingetUpgradePlan {
             Write-Host ""
 
             # "Nenhuma atualização aplicável" (0x8A15002B) não é problema: o winget só não tinha o que atualizar.
-            $exitResult = Get-WinForgeWingetExitResult -ExitCode $exitCode
+            $exitResult = Get-WinForgeWingetRunResult -Run $run -Wait $wait
 
             if ($exitResult.Kind -ne "Failed") {
                 Write-WinForgeStatus -Type Success -Message (Get-WinForgeText 'O winget terminou a atualização.')
@@ -2460,6 +3254,23 @@ function Get-WinForgeBrowserOutcome {
 }
 
 
+function Invoke-WinForgeBrowserUpdater {
+    # O atualizador do Edge ou do Chrome, com limite (WinForgeBrowserUpdateSeconds): um atualizador que não termina não segura
+    # o Otimizar. Devolve ExitCode e Problem (a frase de quando ele passou do limite; vazio se terminou).
+    param (
+        [Parameter(Mandatory)][string]$FilePath,
+        [string[]]$Arguments = @()
+    )
+
+    $limit = $script:WinForgeBrowserUpdateSeconds
+    $run = Invoke-WinForgeWatchedNative -FilePath $FilePath -Arguments $Arguments -Quiet -Watch { param ($State) if ([double]$State.Seconds -ge $limit) { "Silent" } }
+
+    if ($run.Verdict) { return [PSCustomObject]@{ ExitCode = 1; Problem = (Get-WinForgeText 'o atualizador não terminou em {0} minutos' "$([int][Math]::Round($limit / 60))") } }
+
+    return [PSCustomObject]@{ ExitCode = [int]$run.ExitCode; Problem = "" }
+}
+
+
 function Update-WinForgeEdgeBrowser {
     # O Edge comum, pelo atualizador do próprio Edge (MicrosoftEdgeUpdate.exe). Devolve Name, Installed, Kind e Text.
     $browser = [PSCustomObject]@{ Name = "Microsoft Edge"; Installed = $false; Kind = "Skipped"; Text = "" }
@@ -2476,10 +3287,10 @@ function Update-WinForgeEdgeBrowser {
         return $browser
     }
 
-    $run = Invoke-WinForgeCapture -FilePath $updater -Arguments @("/silent", "/install", "appguid=$($script:WinForgeEdgeAppId)&appname=Microsoft%20Edge&needsadmin=True")
+    $run = Invoke-WinForgeBrowserUpdater -FilePath $updater -Arguments @("/silent", "/install", "appguid=$($script:WinForgeEdgeAppId)&appname=Microsoft%20Edge&needsadmin=True")
     $after = Get-WinForgeEdgeVersion
     $outcome = Get-WinForgeBrowserOutcome -Before $before.Version -After $(if ($null -ne $after) { [string]$after.Version } else { "" }) `
-        -Pending ($null -ne $after -and [bool]$after.Pending) -ExitCode ([int]$run.ExitCode)
+        -Pending ($null -ne $after -and [bool]$after.Pending) -ExitCode ([int]$run.ExitCode) -FailText $run.Problem
 
     $browser.Kind = $outcome.Kind
     $browser.Text = $outcome.Text
@@ -2605,10 +3416,10 @@ function Update-WinForgeChromeBrowser {
         return $browser
     }
 
-    $run = Invoke-WinForgeCapture -FilePath $command.Path -Arguments @($command.Arguments)
+    $run = Invoke-WinForgeBrowserUpdater -FilePath $command.Path -Arguments @($command.Arguments)
     $after = Get-WinForgeChromeInstall
     $outcome = Get-WinForgeBrowserOutcome -Before $install.Version -After $(if ($null -ne $after) { [string]$after.Version } else { "" }) `
-        -Pending ($null -ne $after -and [bool]$after.Pending) -ExitCode ([int]$run.ExitCode) `
+        -Pending ($null -ne $after -and [bool]$after.Pending) -ExitCode ([int]$run.ExitCode) -FailText $run.Problem `
         -Unconfirmed:([bool](Get-WinForgeJsonValue -Object $command -Name "Legacy" -Default $false))
 
     $browser.Kind = $outcome.Kind
@@ -2702,8 +3513,10 @@ function Update-WinForgeFirefoxBrowser {
     }
 
     $id = Get-WinForgeFirefoxPackageId -Locale $install.Locale
-    $run = Invoke-WinForgeCapture -FilePath "winget" -Arguments @(Get-WinForgeWingetArguments -Operation Upgrade -PackageId $id -WingetSourceOnly)
-    $code = [int]$run.ExitCode
+    $wait = New-WinForgeWingetWaitState -Operation Upgrade -Package ([PSCustomObject]@{ Id = $id; Nome = "Mozilla Firefox" })
+    $run = Invoke-WinForgeWatchedNative -FilePath "winget" -Arguments @(Get-WinForgeWingetArguments -Operation Upgrade -PackageId $id -WingetSourceOnly) -Quiet -Watch { param ($State) Get-WinForgeWingetVerdict -Wait $wait -State $State }
+    $ended = Get-WinForgeWingetRunResult -Run $run -Wait $wait
+    $code = $(if ($run.Verdict) { $(if ($ended.Kind -eq "Failed") { 1 } else { 0 }) } else { [int]$run.ExitCode })
     $after = Get-WinForgeFirefoxInstall
     $now = $(if ($null -ne $after) { [string]$after.Version } else { "" })
 
@@ -2717,7 +3530,7 @@ function Update-WinForgeFirefoxBrowser {
         return $browser
     }
 
-    $failText = $(if ($code -ne 0) { [string](Get-WinForgeWingetExitResult -ExitCode $code).Detail } else { "" })
+    $failText = $(if ($code -ne 0) { [string]$ended.Detail } else { "" })
     $outcome = Get-WinForgeBrowserOutcome -Before $install.Version -After $now -ExitCode $code -FailText $failText
 
     $browser.Kind = $outcome.Kind
@@ -3197,6 +4010,8 @@ function ConvertFrom-WinForgeArpKey {
             Wow         = $Wow
             KeyName     = $KeyName
             DisplayName = (& $read "DisplayName")
+            DisplayVersion = (& $read "DisplayVersion")
+            Command     = [string]@($commands)[0]
             Removable   = ($hasUninstaller -and -not $child -and -not $locked)
         }
     }
@@ -3213,7 +4028,8 @@ function Get-WinForgeArpEntries {
     <#
     As entradas de "Aplicativos instalados" do registro (as chaves Uninstall), como o winget as enxerga nos IDs locais
     (ARP\Machine\X64\..., ARP\Machine\X86\..., ARP\User\X64\...): Scope Machine nas duas visões do HKLM (Wow: a de 32
-    bits) e User no HKCU. Cada uma traz KeyName, DisplayName e Removable (ConvertFrom-WinForgeArpKey). Só lê o registro.
+    bits) e User no HKCU. Cada uma traz KeyName, DisplayName, DisplayVersion, Command (o comando de desinstalação) e
+    Removable (ConvertFrom-WinForgeArpKey). Só lê o registro.
     Vazio quando o registro não pode ser lido.
     #>
     $entries = New-Object System.Collections.Generic.List[PSObject]
@@ -3632,8 +4448,8 @@ function Uninstall-WinForgeSoftware {
         }
         finally {
             # Só os que saíram de fato da lista (ou saem no próximo reinício) vão para o Histórico e para a busca de restos.
-            # Com a lista parada no meio (o Parar, um erro), os que o desinstalador já tinha tirado: o winget diz quais, com
-            # um prazo curto, porque a pessoa está esperando parar.
+            # Com a lista parada no meio (o Parar, um erro), os que o desinstalador já tinha tirado, inclusive o que estava em
+            # andamento: o winget diz quais, com um prazo curto, porque a pessoa está esperando parar.
             if ($null -ne $result) {
                 $doneIds = @(Get-WinForgeResultData -Result $final -Name "SucceededIds")
                 $removed = @($packages | Where-Object { $final.Kind -in @("Ok", "Warning") -and $doneIds -contains [string]$_.Id })
@@ -3713,7 +4529,7 @@ function Invoke-WinForgeWingetInstallList {
     $changedSoFar = New-Object System.Collections.ArrayList
 
     try {
-        $result = Get-WinForgeLastResult -Output (Invoke-WinForgeWingetPackages -Operation Install -Packages $Packages -WingetSourceOnly:$WingetSourceOnly -Changed $changedSoFar)
+        $result = Get-WinForgeLastResult -Output (Invoke-WinForgeWingetPackages -Operation Install -Packages $Packages -WingetSourceOnly:$WingetSourceOnly -Changed $changedSoFar -Installed $Installed)
         Suspend-WinForgeStop
     }
     finally {

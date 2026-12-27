@@ -44,7 +44,7 @@ Prefere sem instalar? Abra o **WinForge.cmd** direto da pasta extraída.
 | **Cuidar** | Manutenção, Limpeza, Desempenho | Limpeza rápida, análise do espaço, arquivos duplicados, o que abre com o Windows, manutenção agendada |
 | **Consertar** | Reparo, Diagnóstico, Rede | Reparar o Windows (DISM e SFC), procurar erros no disco (CHKDSK), telas azuis com a causa provável, teste de memória, saúde dos discos, reparo da rede, a impressão travada |
 | **Proteger** | Segurança, Atualizações | Estado da proteção, auditoria de segurança, chave de recuperação do BitLocker, atualizações do Windows, drivers e programas |
-| **Configurar** | Programas, Ajustes do Windows, Personalização | Instalar e desinstalar programas, backup antes de formatar, 53 ajustes do Windows com perfis prontos |
+| **Configurar** | Programas, Ajustes do Windows, Personalização | Instalar e desinstalar programas, backup antes de formatar, 52 ajustes do Windows com perfis prontos |
 
 E também:
 
