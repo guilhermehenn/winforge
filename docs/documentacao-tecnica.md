@@ -1176,7 +1176,7 @@ O GitHub mostra o `README.md` da raiz na página do repositório, e o da pasta `
   - **os tópicos** (só letras minúsculas, números e hífens, até 50 caracteres cada e no máximo 20): `windows`, `windows-10`, `windows-11`, `powershell`, `wpf`, `winget`, `windows-update`, `windows-maintenance-utility`, `pc-maintenance`, `system-maintenance`, `system-repair`, `cleanup`, `diagnostics`, `windows-tweaks`, `privacy`, `pc-cleaner`, `debloat`, `system-tools`, `windows-optimizer-pc`, `windows-utility-kit`;
   - **Releases** marcado, para a página mostrar a versão mais recente.
 - **A imagem de prévia** (Settings > Social preview), à mão também: a `github-social-preview-1280x640.png` (em inglês) do Brand Kit (`05-redes-sociais`). É a imagem que aparece quando alguém compartilha o link do repositório.
-- **As capturas do Início**, uma por idioma (`docs/images/inicio.png`, `inicio-en.png` e `inicio-es.png`, em 1376 x 1001), entram cada uma no README do seu idioma pelo endereço `raw.githubusercontent.com`, com o texto alternativo nesse idioma. Refaça as três quando o Início mudar de aparência e a cada versão: o rodapé da barra lateral mostra a versão ("Versão 6.0.2").
+- **As capturas do Início**, uma por idioma (`docs/images/inicio.png`, `inicio-en.png` e `inicio-es.png`, em 1347 x 1000), entram cada uma no README do seu idioma pelo endereço `raw.githubusercontent.com`, com o texto alternativo nesse idioma. Refaça as três quando o Início mudar de aparência e a cada versão: o rodapé da barra lateral mostra a versão ("Versão 6.0.2").
 - **Os selos do README** vêm do shields.io, e o da versão lê o último release publicado: sem release, ele não mostra um número.
 
 ## 23. Riscos e limitações conhecidas
