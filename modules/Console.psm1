@@ -1350,6 +1350,22 @@ function Wait-WinForgeKey {
 }
 
 
+function Read-WinForgeHostLine {
+    # O Read-Host, com o tempo da resposta somado ao que o WinForge já esperou a pessoa (Get-WinForgeWaitedTime). Na janela,
+    # a própria pergunta o soma.
+    param ([Parameter(Mandatory)][string]$Prompt)
+
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+
+    try {
+        return (Read-Host $Prompt)
+    }
+    finally {
+        if (-not (Test-WinForgeGuiMode)) { Add-WinForgeWaitedTime -Span $clock.Elapsed }
+    }
+}
+
+
 function Test-WinForgeInputRedirected {
     # Se as respostas do console vêm de um arquivo ou de outro programa (e não de alguém digitando).
     try {
@@ -1495,7 +1511,7 @@ function Confirm-WinForgeAction {
 
     for ($attempt = 0; $attempt -lt $limit -and $ended -lt $script:WinForgeMaxInvalidAnswers; $attempt++) {
         Write-Host "  " -NoNewline
-        $raw = Read-Host $prompt
+        $raw = Read-WinForgeHostLine -Prompt $prompt
 
         # Nulo: a entrada acabou (redirecionada, Ctrl+Z). Conta sempre para o limite curto.
         if ($null -eq $raw) { $ended++ }
@@ -1639,7 +1655,7 @@ function Read-WinForgeChoice {
 
     for ($attempt = 0; $attempt -lt $limit -and $ended -lt $script:WinForgeMaxInvalidAnswers; $attempt++) {
         Write-Host "  " -NoNewline
-        $raw = Read-Host $prompt
+        $raw = Read-WinForgeHostLine -Prompt $prompt
 
         # Nulo: a entrada acabou (redirecionada, Ctrl+Z). Conta sempre para o limite curto.
         if ($null -eq $raw) { $ended++ }
@@ -1755,7 +1771,7 @@ function Read-WinForgeMultiSelect {
 
     for ($attempt = 0; $attempt -lt $limit; $attempt++) {
         Write-Host "  " -NoNewline
-        $inputText = ([string](Read-Host $Message)).Trim()
+        $inputText = ([string](Read-WinForgeHostLine -Prompt $Message)).Trim()
 
         if ([string]::IsNullOrWhiteSpace($inputText)) {
             return $null
@@ -1802,7 +1818,7 @@ function Read-WinForgeText {
         return ([string](Get-Variable -Name WinForgeGuiHost -Scope Global -ValueOnly).GuiUI.AskText($Message, $ConfirmLabel)).Trim()
     }
 
-    return ([string](Read-Host $Message)).Trim()
+    return ([string](Read-WinForgeHostLine -Prompt $Message)).Trim()
 }
 
 

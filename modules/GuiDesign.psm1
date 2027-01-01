@@ -141,6 +141,7 @@ $script:WinForgeIcons = @{
     "printer" = "M 7 8.5 V 4 H 17 V 8.5 M 7 16 H 5 A 1.5 1.5 0 0 1 3.5 14.5 V 10 A 1.5 1.5 0 0 1 5 8.5 H 19 A 1.5 1.5 0 0 1 20.5 10 V 14.5 A 1.5 1.5 0 0 1 19 16 H 17 M 7 13.5 H 17 V 20 H 7 Z"
     "eraser" = "M 8.5 19.5 L 3.9 14.9 A 1.4 1.4 0 0 1 3.9 12.9 L 12.4 4.4 A 1.4 1.4 0 0 1 14.4 4.4 L 19.6 9.6 A 1.4 1.4 0 0 1 19.6 11.6 L 11.7 19.5 Z M 8.4 8.4 L 15.6 15.6 M 11.7 19.5 H 20"
     "pin" = "M 9 3.8 H 15 M 10 3.8 V 10 L 6.5 13.5 V 15.5 H 17.5 V 13.5 L 14 10 V 3.8 M 12 15.5 V 20.8"
+    "database" = "M 12 9 C 7.9 9 4.5 7.9 4.5 6.5 C 4.5 5.1 7.9 4 12 4 C 16.1 4 19.5 5.1 19.5 6.5 C 19.5 7.9 16.1 9 12 9 Z M 4.5 6.5 V 17.5 C 4.5 18.9 7.9 20 12 20 C 16.1 20 19.5 18.9 19.5 17.5 V 6.5 M 4.5 12 C 4.5 13.4 7.9 14.5 12 14.5 C 16.1 14.5 19.5 13.4 19.5 12"
     "document-check" = "M 6.5 3.5 H 14 L 18.5 8 V 19.5 A 1 1 0 0 1 17.5 20.5 H 6.5 A 1 1 0 0 1 5.5 19.5 V 4.5 A 1 1 0 0 1 6.5 3.5 Z M 14 3.5 V 8 H 18.5 M 8.8 14.4 L 11 16.6 L 15.2 12"
     "window" = "M 4.5 5 H 19.5 A 1 1 0 0 1 20.5 6 V 18 A 1 1 0 0 1 19.5 19 H 4.5 A 1 1 0 0 1 3.5 18 V 6 A 1 1 0 0 1 4.5 5 Z M 3.5 9.5 H 20.5 M 6.5 7.3 L 6.51 7.3 M 9.2 7.3 L 9.21 7.3"
     "toolbox" = "M 4.5 8.5 H 19.5 A 1 1 0 0 1 20.5 9.5 V 18 A 1 1 0 0 1 19.5 19 H 4.5 A 1 1 0 0 1 3.5 18 V 9.5 A 1 1 0 0 1 4.5 8.5 Z M 8.5 8.5 V 6 A 1 1 0 0 1 9.5 5 H 14.5 A 1 1 0 0 1 15.5 6 V 8.5 M 3.5 13.5 H 9.5 M 14.5 13.5 H 20.5 M 9.5 12 H 14.5 V 15 H 9.5 Z"
@@ -175,7 +176,7 @@ $script:WinForgeIconNames = @{
     "cleanup.quick" = "bolt"; "cleanup.space" = "disk"; "cleanup.custom" = "list"
     "cleanup.recycle-bin" = "trash"; "cleanup.downloads" = "download"
     "cleanup.components" = "layers"; "cleanup.storage" = "sliders"; "cleanup.shortcuts" = "link"; "cleanup.duplicates" = "copy"
-    "cleanup.leftovers" = "folder"; "cleanup.wipe-free" = "eraser"
+    "cleanup.leftovers" = "folder"; "cleanup.registry" = "database"; "cleanup.wipe-free" = "eraser"
 
     "performance.boost" = "rocket"; "performance.processes" = "chart"; "performance.startup" = "power"; "performance.task-manager" = "chart"
 

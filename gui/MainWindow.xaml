@@ -1314,10 +1314,15 @@
                       </Style.Triggers>
                     </Style>
                   </Border.Style>
-                  <RichTextBox x:Name="OutputBox" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextBrush}"
-                               FontFamily="Cascadia Mono, Consolas" FontSize="{DynamicResource CodeSize}" IsReadOnly="True" IsReadOnlyCaretVisible="True"
-                               VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="10,10"
-                               SelectionBrush="{DynamicResource AccentBrush}" AutomationProperties.Name="Detalhes técnicos da ação"/>
+                  <Grid>
+                    <RichTextBox x:Name="OutputBox" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextBrush}"
+                                 FontFamily="Cascadia Mono, Consolas" FontSize="{DynamicResource CodeSize}" IsReadOnly="True" IsReadOnlyCaretVisible="True"
+                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="10,10"
+                                 SelectionBrush="{DynamicResource AccentBrush}" AutomationProperties.Name="Detalhes técnicos da ação"/>
+                    <!-- Uma ação pode ler o PC por minutos antes de escrever a primeira linha: o painel vazio pareceria um defeito. -->
+                    <TextBlock x:Name="OutputEmpty" Text="Nenhuma saída até agora." Margin="15,10" VerticalAlignment="Top" TextWrapping="Wrap"
+                               FontSize="{DynamicResource CaptionSize}" Foreground="{DynamicResource MutedBrush}" IsHitTestVisible="False"/>
+                  </Grid>
                   </Border>
               </Border>
             </DockPanel>

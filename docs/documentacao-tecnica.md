@@ -1,6 +1,6 @@
 # WinForge — documentação técnica
 
-**Atualizada em:** 27/12/2026 · **Vale para:** a versão 6.0.2
+**Atualizada em:** 01/01/2027 · **Vale para:** a versão 6.0.2
 
 **Para quem é:** quem vai manter, revisar ou estender o WinForge. A [parte de produto](#produto) diz o que ele é, para quem e por que se comporta como se comporta. A [parte de desenvolvimento](#desenvolvimento) diz como ele é feito, onde fica cada coisa e o que não pode quebrar ao mudar o código. Quem chega agora começa por [Comece por aqui](#5-comece-por-aqui).
 
@@ -74,7 +74,7 @@ São as regras que explicam as decisões do código. Ao propor uma mudança, con
 2. **Sozinho, só o que é seguro.** O que roda sem ninguém olhando (a manutenção agendada, o monitor) só lê ou apaga temporários com mais de 7 dias. Não esvazia a Lixeira, não repara, não atualiza e não mexe em ajustes.
 3. **Dá para voltar atrás.** Cada ajuste guarda o valor original antes de mudar. As mudanças no PC entram no histórico de mudanças, com o desfazer quando existe. O Otimizar recomendado e o completo começam por um ponto de restauração.
 4. **Dizer o que aconteceu, com palavras.** Cada ação termina com uma faixa que diz o resultado ("PC otimizado", "3 ameaças pedem ação"), o motivo do que falhou e, quando existe, um botão para o próximo passo. O erro do Windows chega à pessoa sem o embrulho técnico do PowerShell (`ConvertTo-WinForgeReadableError`).
-5. **Não prometer o que não pode cumprir.** A nota de saúde é "uma leitura rápida do que o WinForge consegue ver", não um laudo: com uma leitura faltando ela não fica verde. O que não deixa o PC mais rápido não vira ação: não há limpador de registro (a Microsoft não dá suporte a eles, KB 2563254) nem botão que esvazia a memória (o Windows já faz isso quando falta).
+5. **Não prometer o que não pode cumprir.** A nota de saúde é "uma leitura rápida do que o WinForge consegue ver", não um laudo: com uma leitura faltando ela não fica verde. O que não deixa o PC mais rápido não promete isso: não há botão que esvazia a memória (o Windows já faz isso quando falta), e Limpar o registro diz na tela que só tira entradas que levam a lugar nenhum e fica fora do Otimizar (a Microsoft não dá suporte a limpadores de registro, KB 2563254).
 6. **Respeitar as escolhas da pessoa.** O que a pessoa ligou no Windows (as atualizações antecipadas, por exemplo) não é desligado a cada Otimizar. A aparência (a barra de tarefas, a área de trabalho, as cores) é gosto: a revisão do Otimizar não a oferece, e nenhum ajuste dela é recomendado. As listas de remover programas e aplicativos não têm "marcar todos".
 7. **Os dados ficam no PC.** O WinForge não tem conta, nem telemetria, nem envio de dados do PC. O que ele baixa e consulta na internet está na [seção 17](#17-o-que-vai-para-a-internet). Segredos (a senha do Wi-Fi, a chave do BitLocker) aparecem na tela, mas nunca vão para o log.
 8. **As duas interfaces são uma só.** A janela e o menu de texto leem a mesma tabela de navegação e rodam as mesmas funções. Nenhuma ação existe só numa delas.
@@ -82,7 +82,7 @@ São as regras que explicam as decisões do código. Ao propor uma mudança, con
 
 ## 3. As telas e o que cada uma faz
 
-A janela tem o **Início** (a nota de saúde e os cartões do estado do PC) e 12 páginas: 11 na barra lateral, em quatro grupos, e o Sobre o WinForge no rodapé. São 105 itens ao todo, entre ações do WinForge e atalhos para janelas do Windows (e um para o site do WinForge).
+A janela tem o **Início** (a nota de saúde e os cartões do estado do PC) e 12 páginas: 11 na barra lateral, em quatro grupos, e o Sobre o WinForge no rodapé. São 106 itens ao todo, entre ações do WinForge e atalhos para janelas do Windows (e um para o site do WinForge).
 
 | Grupo | Página (Id) | Itens | Atalhos do Windows | Pedem Administrador |
 |---|---|---|---|---|
@@ -142,7 +142,7 @@ O Início é a primeira tela. Ele não muda nada no PC: os cartões só mostram 
 
 ### 4.2 Verificar o PC
 
-`Invoke-WinForgeCheckup` (`Checkup.psm1`). Uma passada que só lê, em 10 etapas: espaço e saúde dos discos, temporários, atalhos, memória, o que abre com o Windows, programas desatualizados (winget), suporte e atualizações do Windows, proteção, reinício pendente e telas azuis.
+`Invoke-WinForgeCheckup` (`Checkup.psm1`). Uma passada que só lê, em 11 etapas: espaço e saúde dos discos, temporários, registro, atalhos, memória, o que abre com o Windows, programas desatualizados (winget), suporte e atualizações do Windows, proteção, reinício pendente e telas azuis.
 
 O que abre com o Windows conta como o Gerenciador de Tarefas: as chaves Run, as pastas Inicializar e os aplicativos da Store, sem as sobras de programas desinstalados (`Get-WinForgeStartupItems`). É o mesmo número da linha "Abrem com o Windows" de Gerenciar inicialização e do "Antes e depois" do Otimizar; as tarefas agendadas que a tela também liga e desliga vêm numa linha à parte, "Tarefas agendadas".
 
@@ -189,6 +189,8 @@ Sem o winget, a etapa de desinstalar oferece repará-lo antes (`Repair-WinForgeM
 Nos dois níveis sem a revisão da inicialização, o "Antes e depois" do resumo só fala dela quando o número mudou (`Get-WinForgeSnapshotComparison -StartupOnlyWhenChanged`): um programa atualizado que passou a abrir com o Windows aparece; "de 12 para 12" não.
 
 No fim, `Set-WinForgeMaintenanceView` monta a faixa ("PC otimizado", "2 etapas pedem atenção", "Nenhuma etapa funcionou") e o botão leva à tela da primeira etapa com problema (`Get-WinForgeMaintenanceStepTarget`). A Recomendada e a Completa ficam gravadas em `last-maintenance.json` (a última manutenção, que o Início e o monitor contam) e no histórico (`maintenance-history.json`, as 20 mais recentes); a Rápida, só no histórico, com o nome do nível (`Get-WinForgeMaintenanceProfileLabel`). No Histórico de manutenções, a seção "A última manutenção" é a recomendada ou a completa, a do cartão; uma rápida feita depois dela ganha uma linha logo abaixo do título ("Depois dela, uma otimização rápida (…), que não substitui a recomendada"), a mesma que o cartão leva na frase inteira (`Get-WinForgeHomeLastQuick`).
+
+**A duração é a do trabalho.** A de cada etapa, a do histórico e a do relatório descontam o tempo em que o Otimizar esperou uma resposta (`Get-WinForgeWaitedTime`, Core.psm1): a soma das perguntas da janela (`Waited`, no host em C#) e das do menu de texto (`Read-WinForgeHostLine`). O `last-maintenance.json` guarda a espera em `WaitedSeconds`.
 
 ### 4.4 Monitor na bandeja
 
@@ -307,7 +309,7 @@ No menu de texto, o caminho é o mesmo até a função do módulo: `Invoke-WinFo
 | `tools/` | Assinatura, o zip da versão, as traduções, o modelo `WinForge.pot` e a montagem do Brand Kit (`tools/brand-kit`, em Python, com o seu README) | não |
 | `docs/` | Este documento, o mapa de funcionalidades, o histórico de builds, o índice deles (`docs/README.md`) e as capturas do Início que os READMEs mostram (`docs/images/`) | não |
 | `brand/` | A marca: o logo em SVG (a assinatura, o símbolo e o nome), as cores da marca e as regras de uso (`brand/README.md`). O Brand Kit, com os PNG, as imagens das redes e o manual em PDF, sai destes arquivos pelo `tools/brand-kit` e é entregue à parte | não |
-| `.github/` | A política de segurança (`SECURITY.md`), o guia de contribuição (`CONTRIBUTING.md`), o modelo de pull request, os formulários de issue (problema, sugestão e o link de dúvidas) e as conferências automáticas (`workflows/ci.yml`) | não |
+| `.github/` | A política de segurança (`SECURITY.md`), o guia de contribuição (`CONTRIBUTING.md`), o modelo de pull request, os formulários de issue (problema, sugestão e o link de dúvidas), as conferências automáticas (`workflows/ci.yml`) e o aviso mensal de versões novas das Actions (`dependabot.yml`) | não |
 | `tests/WinForge.Tests.ps1` | O que o `ci.yml` confere com o Pester: as traduções (completas, nenhuma vazia, com os mesmos `{0}`), as listas do `Modules.psd1`, nenhuma função repetida, as funções e os elementos que a navegação e a janela procuram, o formato dos scripts, o `catalog.json` e o zip montado | não |
 | `tests/WinForge.Windows.ps1` | O que só um Windows mostra: os módulos, o C# e os XAML no PowerShell 5.1 com o WPF de verdade e, com `-OpenWindow`, a janela aberta em todas as páginas | não |
 | `CODE_OF_CONDUCT.md` | O código de conduta | não |
@@ -382,7 +384,7 @@ A regra das camadas: os módulos de assunto escrevem com `Write-Host`, perguntam
 | Checkup | Verificar o PC |
 | Cleanup | Temporários, Lixeira, Downloads e componentes do Windows |
 | CleanupTools | Atalhos quebrados, arquivos duplicados e restos de programas |
-| RegistryCleaner | O desfazer das limpezas do registro que as versões até a 5.0.2 fizeram |
+| RegistryCleaner | Limpar o registro (só referências quebradas, com backup) e o desfazer |
 | Performance | O que pesa agora e Acelerar agora (os temporários e o que mais pesa) |
 | Startup | O que abre com o Windows e o que sobrou de programas desinstalados |
 | **Consertar** | |
@@ -515,6 +517,8 @@ Um modelo real e curto é o `Invoke-WinForgeReport` (`Reports.psm1`); a faixa de
 | Um título com a linha de traços embaixo | `Write-WinForgeSection` | Um título de seção |
 | "rótulo : valor" | `Write-WinForgeKeyValue` | Um fato, com o valor colorido. Com `-Passing`, é o estado de antes, que a ação vai mudar |
 | Qualquer outra linha | Um programa nativo, uma tabela | Só nos detalhes técnicos |
+
+**Os detalhes técnicos nunca ficam vazios.** O painel acompanha o fim da saída: uma pilha de linhas em branco o esvazia. A saída de um programa passa por `Test-WinForgeEchoLine` (Core.psm1): as porcentagens (do DISM, do SFC, do CHKDSK, do defrag e do winget) aparecem uma a cada 10 pontos, e uma linha em branco, só a primeira depois de um texto (o DISM escreve uma junto de cada porcentagem). No painel, `Complete-GuiOutputLine` não empilha duas linhas em branco, venham de onde vierem, e a porcentagem nova troca a anterior. Sem nenhuma linha com texto, aparece "Nenhuma saída até agora." (`OutputEmpty`).
 
 **O que não leva para o resultado (`-Passing`):** uma informação que só serve até a ação terminar (quanto leva, o que ela faz, "não desligue o PC") e o "deu certo" que o título do resultado repete. O que vale também depois (confira antes de enviar, como voltar atrás) não leva o parâmetro. Num aviso, só com o `-Notice` (o que vem antes da pergunta e já passou no fim); num erro, nunca. Em `Write-WinForgeKeyValue`, marca o estado de antes ("Aberto agora: Não"): ele sai do resultado de uma ação que mudou algo ou falhou, e fica numa cancelada ou que não achou o que fazer. A janela reconhece a linha pela cor da marca (num fato, a dos dois-pontos), que no console não muda.
 
@@ -879,7 +883,7 @@ E as marcas: `Recommended` (4 ajustes), `Cosmetic` (13: só a aparência da barr
 
 | `Kind` | O que volta | Cuidado antes de desfazer |
 |---|---|---|
-| `registry` | Um `.reg` e os valores de uma limpeza do registro (só das versões até a 5.0.2) | Só backups da pasta `RegistryBackups` do WinForge, e só das chaves que a limpeza toca; como Administrador, conferidos e importados de uma cópia que só os Administradores alteram |
+| `registry` | Um `.reg` e os valores de uma limpeza do registro | Só backups da pasta `RegistryBackups` do WinForge, e só das chaves que a limpeza toca; como Administrador, conferidos e importados de uma cópia que só os Administradores alteram |
 | `startup` | Itens do que abre com o Windows | Só o que o WinForge gerencia: as marcas `StartupApproved` do Windows e as tarefas que a tela Gerenciar inicialização mostra hoje |
 | `tweak` | Um ajuste; o que só aparece com o Explorador reiniciado (`RestartExplorer`) ou só vale depois de reiniciar o PC (`RebootRequired`) diz isso, e a tela oferece o Explorador uma vez, no fim | O original do `tweak-backup.json` |
 | `tweak-off` | Um ajuste que a chave retirou sem ter sido o WinForge que o aplicou: volta ao que era antes do clique (`Before`; `After` guarda o que o clique deixou) | Só os valores do ajuste no catálogo; nos protegidos, só um número ou um texto curto (`Test-WinForgeTweakOriginalUsable`) |
@@ -889,7 +893,7 @@ E as marcas: `Recommended` (4 ajustes), `Cosmetic` (13: só a aparência da barr
 | `winget-pin` | Os marcadores do winget (`winget pin`) de cada programa: o que foi marcado sai, e o que foi tirado volta com o mesmo tipo (comum, `--blocking` ou `--version`) e a mesma fonte | Só IDs de pacote do winget, tipos conhecidos e faixas de versão simples (`Test-WinForgeWingetPinId`); com o WinForge elevado com outra conta, recusa, porque os marcadores ficam no perfil da conta |
 
 **Anotado também quando para no meio.** O PowerShell termina um `finally` quando o Parar chega antes dele, mas um Parar que chega com o `finally` já rodando corta o resto. Por isso, mudar e anotar ficam num trecho que o Parar espera (`Suspend-WinForgeStop` e `Resume-WinForgeStop`, `Core.psm1`; no menu de texto, não fazem nada):
-- **Uma lista de itens rápidos** (os atalhos, os duplicados, os restos, a Downloads, a inicialização, os programas na versão atual, os desfazer): o trecho abre antes do `try`, o laço sai com `Test-WinForgeStopAsked` e o fim do `finally` fecha. O Parar vale entre um item e outro.
+- **Uma lista de itens rápidos** (a limpeza do registro, os atalhos, os duplicados, os restos, a Downloads, a inicialização, os programas na versão atual, os desfazer): o trecho abre antes do `try`, o laço sai com `Test-WinForgeStopAsked` e o fim do `finally` fecha. O Parar vale entre um item e outro.
 - **Um corpo demorado** (a conferência do DNS novo, o ponto de restauração, o winget, o cache do Windows Update, o Spooler, a instalação de atualizações): o trecho abre na última linha do `try` e fecha no fim do `finally`. O Parar corta o trabalho, nunca a anotação nem o que religa os serviços.
 - **`Add-WinForgeChange`** abre um trecho só dela, para o diário não ser gravado pela metade.
 
@@ -928,7 +932,7 @@ Tudo fica em `%LOCALAPPDATA%\WinForge` (`Get-WinForgeDataPath`), por conta:
 | `logs\` | O log de cada sessão (os 20 mais recentes; um log com data no futuro, de um relógio adiantado depois acertado, conta como o mais velho, `Get-WinForgeNewestFirst`), o tempo de abertura, com a que altura os módulos, a janela e a primeira página ficaram prontos (`abertura.log`) e as partes da janela que o WPF recusou (`janela.log`) |
 | `reports\` | Os relatórios |
 | `support\` | O pacote de suporte, quando a janela roda com a conta de outro Administrador (a pasta Downloads seria a dela) |
-| `RegistryBackups\` | Os backups da limpeza do registro das versões até a 5.0.2, para o desfazer |
+| `RegistryBackups\` | Os backups da limpeza do registro, para o desfazer |
 | `update\` | A atualização: `pacote` (a versão nova extraída, quando o WinForge roda sem instalar), `anterior` (a cópia dos arquivos de antes, idem) e `result.json` |
 | `run\` | Uma pasta por execução sem Administrador, gravada pelo `WinForge.Unelevated.ps1` e apagada no fim ([seção 12.3](#123-rodar-sem-administrador)) |
 

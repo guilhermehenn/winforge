@@ -47,7 +47,9 @@ function Reset-GuiOutput {
     $script:CurrentText = ""
     $script:LastLineInlines = @()
     $script:LastLineProgress = $false
+    $script:LastLineBlank = $false
     $script:LineCount = 0
+    $outputEmpty.Visibility = "Visible"
 }
 
 function Test-GuiOutputHasText {
@@ -73,6 +75,17 @@ function Complete-GuiOutputLine {
         foreach ($run in $runs) { [void]$script:OutPara.Inlines.Remove($run) }
         return
     }
+
+    # Uma linha em branco separa; a segunda em diante só empurraria o texto para fora dos detalhes técnicos, que acompanham o
+    # fim da saída: dezenas delas, e o painel aberto parece vazio.
+    $isBlank = [string]::IsNullOrWhiteSpace($text)
+
+    if ($isBlank -and $script:LastLineBlank) {
+        foreach ($run in $runs) { [void]$script:OutPara.Inlines.Remove($run) }
+        return
+    }
+
+    $script:LastLineBlank = $isBlank
 
     # O resumo da execução: as mensagens de estado, as etapas, as linhas "rótulo : valor" e os títulos de seção
     # (confirmados pela linha de traços que vem logo depois deles).
@@ -140,6 +153,8 @@ function Add-GuiOutputItem {
             Complete-GuiOutputLine
         }
     }
+
+    if ($outputEmpty.Visibility -eq "Visible" -and (Test-GuiOutputHasText)) { $outputEmpty.Visibility = "Collapsed" }
 }
 
 function Get-GuiOutputColumns {

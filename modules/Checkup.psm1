@@ -3,14 +3,14 @@
 
 # Verificar o PC: olha tudo de uma vez e corrige com um clique o que é seguro corrigir.
 #
-# A verificação só lê (espaço e saúde dos discos, lixo acumulado, atalhos, memória, inicialização, programas
+# A verificação só lê (espaço e saúde dos discos, lixo acumulado, registro, atalhos, memória, inicialização, programas
 # desatualizados, suporte e atualizações do Windows, proteção, reinício pendente e telas azuis). A consulta do winget, a
 # mais demorada (depende da rede), começa antes de todas e corre junto com as outras etapas, com prazo. Depois, uma lista
 # de marcar traz o que dá para corrigir aqui mesmo, com o que é seguro já marcado: temporários e relatórios de erro (o
-# Windows recria), atalhos quebrados (para a Lixeira) e assinaturas do antivírus. O registro fica de fora: a Microsoft não
-# dá suporte a limpadores de registro, e a limpeza não deixa o PC mais rápido (KB 2563254). O resto vira um atalho para a
-# tela certa: liberar espaço, fechar o que pesa na memória, decidir o que abre com o Windows ou atualizar programas pede o
-# olhar da pessoa.
+# Windows recria), atalhos quebrados (para a Lixeira) e assinaturas do antivírus. As referências quebradas do registro
+# ficam na lista, desmarcadas: há backup e desfazer, mas a limpeza não deixa o PC mais rápido, e a Microsoft não dá suporte
+# a limpadores de registro (KB 2563254). O resto vira um atalho para a tela certa: liberar espaço, fechar o que pesa na
+# memória, decidir o que abre com o Windows ou atualizar programas pede o olhar da pessoa.
 
 
 function New-WinForgeCheckupFinding {
@@ -57,6 +57,7 @@ function Get-WinForgeCheckupSteps {
     return @(
         @{ Id = "disk"; Label = (Get-WinForgeText 'Espaço no disco'); Text = (Get-WinForgeText 'medindo o espaço livre e conferindo a saúde dos discos') },
         @{ Id = "junk"; Label = (Get-WinForgeText 'Temporários'); Text = (Get-WinForgeText 'medindo temporários e caches') },
+        @{ Id = "registry"; Label = (Get-WinForgeText 'Registro'); Text = (Get-WinForgeText 'procurando referências quebradas no registro') },
         @{ Id = "shortcuts"; Label = (Get-WinForgeText 'Atalhos'); Text = (Get-WinForgeText 'conferindo os atalhos') },
         @{ Id = "memory"; Label = (Get-WinForgeText 'Memória'); Text = (Get-WinForgeText 'lendo o uso de memória') },
         @{ Id = "startup"; Label = (Get-WinForgeText 'Abrem com o Windows'); Text = (Get-WinForgeText 'contando o que abre com o Windows') },
@@ -177,6 +178,31 @@ function Get-WinForgeCheckupJunk {
     }
 
     return @($findings)
+}
+
+
+function Get-WinForgeCheckupRegistry {
+    # As bibliotecas compartilhadas (SharedDLLs) ficam fora da correção com um clique: é uma contagem de uso que
+    # instaladores consultam, e quem decide removê-la é a pessoa, olhando a lista em Limpeza > Limpar o registro. As
+    # outras referências quebradas vêm na lista desmarcadas, e são informação, e não um ponto de atenção: quase todo PC tem
+    # alguma, e um ponto que o próprio WinForge não recomenda corrigir deixaria toda verificação "com ressalvas".
+    $all = @(Find-WinForgeRegistryIssues)
+    $issues = @($all | Where-Object { $_.Category -ne "shared-dlls" })
+    $shared = $all.Count - $issues.Count
+    $advice = $(if ($shared -gt 0) { (Get-WinForgeText '{0} para você revisar em Limpeza > Limpar o registro' "$(Format-WinForgeCount -Count $shared -One (Get-WinForgeText 'biblioteca compartilhada fica') -Many (Get-WinForgeText 'bibliotecas compartilhadas ficam'))") } else { "" })
+
+    if ($issues.Count -eq 0) {
+        if ($shared -gt 0) {
+            # Sobras comuns e inofensivas: informação, sem orientação, e não um ponto que pede decisão a cada verificação.
+            return (New-WinForgeCheckupFinding -Id "registry" -Label (Get-WinForgeText 'Registro') -Value (Format-WinForgeCount -Count $shared -One (Get-WinForgeText 'biblioteca compartilhada que não existe mais') -Many (Get-WinForgeText 'bibliotecas compartilhadas que não existem mais')) -Level Info `
+                    -Target "cleanup.registry")
+        }
+
+        return (New-WinForgeCheckupFinding -Id "registry" -Label (Get-WinForgeText 'Registro') -Value (Get-WinForgeText 'nenhuma referência quebrada') -Level Ok)
+    }
+
+    return (New-WinForgeCheckupFinding -Id "registry" -Label (Get-WinForgeText 'Registro') -Value (Format-WinForgeCount -Count $issues.Count -One (Get-WinForgeText 'referência quebrada') -Many (Get-WinForgeText 'referências quebradas')) -Level Info `
+            -Fix "registry" -FixLabel (Get-WinForgeText 'Remover as referências quebradas do registro (com backup)') -Selected $false -Target "cleanup.registry" -Advice $advice -Data $issues)
 }
 
 
@@ -465,6 +491,7 @@ function Invoke-WinForgeCheckupScan {
     $readers = @{
         disk        = { Get-WinForgeCheckupDisk }
         junk        = { Get-WinForgeCheckupJunk }
+        registry    = { Get-WinForgeCheckupRegistry }
         shortcuts   = { Get-WinForgeCheckupShortcuts }
         memory      = { Get-WinForgeCheckupMemory }
         startup     = { Get-WinForgeCheckupStartup }
@@ -524,6 +551,9 @@ function Invoke-WinForgeCheckupFix {
             if ($result.Kind -eq "Warning" -and ($null -eq $cleaned -or [int64]$cleaned -le 0)) {
                 $result = New-WinForgeResult -Kind Failed -Detail $result.Detail -Data $result.Data
             }
+        }
+        "registry" {
+            $result = Clear-WinForgeRegistryIssues -Issues @($Finding.Data)
         }
         "shortcuts" {
             $moved = @()

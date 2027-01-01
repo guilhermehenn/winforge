@@ -207,7 +207,7 @@ function Get-WinForgeMaintenancePlanItems {
     # (Windows, drivers, programas, navegadores e Store, já com a internet de antes do reparo de rede); limpar; reparar a
     # rede; conferir o disco e otimizar por último. Depois: os ajustes, com a pessoa de volta.
     # O registro não entra: a Microsoft não dá suporte a limpadores de registro, e a limpeza não deixa o PC mais rápido
-    # (KB 2563254).
+    # (KB 2563254). Ele fica em Limpeza > Limpar o registro e no Verificar o PC, desmarcado, para quem quiser.
     # As atualizações antecipadas ("Receba as atualizações mais recentes assim que estiverem disponíveis") também não: são
     # uma escolha da pessoa, e não manutenção. A Microsoft diz que, ligada ou não, as atualizações de segurança chegam do
     # mesmo jeito, e que ligada o PC pode reiniciar mais vezes por mês. Desligá-la a cada Otimizar desfaria a escolha de
@@ -979,6 +979,7 @@ function Invoke-WinForgeMaintenanceStep {
     }
 
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+    $waited = Get-WinForgeWaitedTime
     $result = $null
 
     try {
@@ -1012,7 +1013,7 @@ function Invoke-WinForgeMaintenanceStep {
     $stopwatch.Stop()
 
     $result.Etapa = $Step.Title
-    $result.Duracao = Format-WinForgeDuration -Span $stopwatch.Elapsed
+    $result.Duracao = Format-WinForgeDuration -Span ($stopwatch.Elapsed - ((Get-WinForgeWaitedTime) - $waited))
     Add-Member -InputObject $result -NotePropertyName "StepId" -NotePropertyValue $Step.Id -Force
 
     return $result
@@ -1177,7 +1178,10 @@ function Show-WinForgeMaintenanceSummary {
         [switch]$HistoryOnly,
 
         # O nível não revisa a inicialização: a linha dela no "Antes e depois" só aparece se o número mudou.
-        [switch]$StartupOnlyWhenChanged
+        [switch]$StartupOnlyWhenChanged,
+
+        # Quanto desse tempo foi esperando a pessoa (Get-WinForgeWaitedTime): não conta na duração.
+        [TimeSpan]$Waited = [TimeSpan]::Zero
     )
 
     Write-WinForgeSection -Title (Get-WinForgeText 'Resumo')
@@ -1188,7 +1192,7 @@ function Show-WinForgeMaintenanceSummary {
     Write-WinForgeResultTable -Results $summaryResults
 
     if (-not $NoRecord) {
-        Set-WinForgeLastMaintenance -Results $summaryResults -StartedAt $StartedAt -Before $Before -After $After -ProfileId $ProfileId -RunId $RunId -HistoryOnly:$HistoryOnly
+        Set-WinForgeLastMaintenance -Results $summaryResults -StartedAt $StartedAt -Before $Before -After $After -ProfileId $ProfileId -RunId $RunId -HistoryOnly:$HistoryOnly -Waited $Waited
     }
 
     $comparison = @(Get-WinForgeSnapshotComparison -Before $Before -After $After -StartupOnlyWhenChanged:$StartupOnlyWhenChanged)
@@ -1220,7 +1224,7 @@ function Show-WinForgeMaintenanceSummary {
     }
 
     # O caminho do log fica no botão "Abrir log" dos detalhes técnicos (e no Sobre): o resumo diz só a duração.
-    Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Duração: {0}.' "$(Format-WinForgeDuration -Span ((Get-Date) - $StartedAt))")
+    Write-WinForgeStatus -Type Info -Message (Get-WinForgeText 'Duração: {0}.' "$(Format-WinForgeDuration -Span ((Get-Date) - $StartedAt - $Waited))")
 }
 
 
@@ -1731,6 +1735,7 @@ function Invoke-WinForgeRecommendedMaintenance {
     # A foto do "antes" vem antes de tudo: desinstalar e desativar programas da inicialização também contam.
     $before = Get-WinForgeMaintenanceSnapshot
     $startedAt = Get-Date
+    $waitedBefore = Get-WinForgeWaitedTime
     $runId = [guid]::NewGuid().ToString("N")
 
     $details = New-WinForgeMaintenanceDetails
@@ -1818,7 +1823,7 @@ function Invoke-WinForgeRecommendedMaintenance {
             $partial = Get-WinForgeMaintenanceResult -Results $results -Before $before -After $after
             $verdict = New-WinForgeResult -Kind Warning -Detail (Get-WinForgeText 'a parte automática foi cancelada; {0}' "$($partial.Detail)") -Data $partial.Data
 
-            Show-WinForgeMaintenanceSummary -Results $results -StartedAt $startedAt -Before $before -After $after -Verdict $verdict -NoRecord
+            Show-WinForgeMaintenanceSummary -Results $results -StartedAt $startedAt -Before $before -After $after -Verdict $verdict -NoRecord -Waited ((Get-WinForgeWaitedTime) - $waitedBefore)
             $restartPending = [bool](@(Invoke-WinForgeMaintenanceClosing -Results $results -StepIds @() -OnlyWhenNeeded) | Select-Object -Last 1)
 
             $outcome = New-WinForgeResult -Kind Warning -Detail $verdict.Detail -Data $(if ($restartPending) { @{ RebootRequired = $true } } else { @{} })
@@ -1841,7 +1846,7 @@ function Invoke-WinForgeRecommendedMaintenance {
     # O fim do Otimizar grava de novo, por cima da mesma execução (o mesmo RunId).
     if ($afterIds.Count -gt 0) {
         try {
-            Set-WinForgeLastMaintenance -Results $results -StartedAt $startedAt -Before $before -After (Get-WinForgeMaintenanceSnapshot) -ProfileId $levelInfo.ProfileId -RunId $runId -HistoryOnly:(-not $levelInfo.Monthly)
+            Set-WinForgeLastMaintenance -Results $results -StartedAt $startedAt -Before $before -After (Get-WinForgeMaintenanceSnapshot) -ProfileId $levelInfo.ProfileId -RunId $runId -HistoryOnly:(-not $levelInfo.Monthly) -Waited ((Get-WinForgeWaitedTime) - $waitedBefore)
         }
         catch {
             Write-Verbose "Gravação parcial do Otimizar: $($_.Exception.Message)"
@@ -1853,7 +1858,7 @@ function Invoke-WinForgeRecommendedMaintenance {
     # Fase 7: resumo e encerramento
     Write-WinForgePhase -Title (Get-WinForgeText 'Para terminar')
     $after = Get-WinForgeMaintenanceSnapshot
-    Show-WinForgeMaintenanceSummary -Results $results -StartedAt $startedAt -Before $before -After $after -ProfileId $levelInfo.ProfileId -RunId $runId -HistoryOnly:(-not $levelInfo.Monthly) `
+    Show-WinForgeMaintenanceSummary -Results $results -StartedAt $startedAt -Before $before -After $after -ProfileId $levelInfo.ProfileId -RunId $runId -HistoryOnly:(-not $levelInfo.Monthly) -Waited ((Get-WinForgeWaitedTime) - $waitedBefore) `
         -StartupOnlyWhenChanged:($beforeIds -notcontains "startup")
 
     # O reinício: a Completa sempre sugere; a Recomendada, só quando algo pede (as atualizações do Windows, quase sempre);
@@ -2100,6 +2105,7 @@ function Get-WinForgeMaintenanceStepReference {
         "Atualizar aplicativos da Microsoft Store" = (Get-WinForgeText 'Atualizações > Atualizar aplicativos da Microsoft Store')
         "Remover atalhos quebrados"                = (Get-WinForgeText 'Limpeza > Remover atalhos quebrados')
         "Restos de programas desinstalados"        = (Get-WinForgeText 'Limpeza > Restos de programas desinstalados')
+        "Limpar o registro"                        = (Get-WinForgeText 'Limpeza > Limpar o registro')
         "Limpar componentes do Windows"            = (Get-WinForgeText 'Limpeza > Limpar componentes do Windows')
         "Limpeza rápida"                           = (Get-WinForgeText 'Limpeza > Limpeza rápida')
         "Reparar a rede"                           = (Get-WinForgeText 'Rede > Reparar a rede')

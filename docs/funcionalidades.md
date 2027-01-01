@@ -4,7 +4,7 @@ O mapa do que o WinForge faz na versão 6.0.2, conferido contra a tabela de nave
 
 ## Visão geral
 
-- **12 páginas e 105 itens.** São 11 páginas no menu e Sobre o WinForge no rodapé. Dos itens, 85 são funções do próprio WinForge e 20 abrem uma ferramenta do Windows ou o site do WinForge (↗). Quatro ficam fora da lista e são achados pela busca.
+- **12 páginas e 106 itens.** São 11 páginas no menu e Sobre o WinForge no rodapé. Dos itens, 86 são funções do próprio WinForge e 20 abrem uma ferramenta do Windows ou o site do WinForge (↗). Quatro ficam fora da lista e são achados pela busca.
 - **52 ajustes do Windows** em 10 grupos, nas páginas Ajustes do Windows e Personalização. Cada ajuste guarda o valor original, para desfazer.
 - **Duas formas de usar, com as mesmas páginas:** a janela e o menu de texto.
 - **Linha de comando:** `-Action Menu`, `Report`, `Shortcut`, `ScheduledMaintenance` e `Check` (com `-Json`), mais `-Language pt|en|es`.
@@ -17,8 +17,8 @@ O mapa do que o WinForge faz na versão 6.0.2, conferido contra a tabela de nave
 | Sistema | O que faz | Leva a |
 |---|---|---|
 | **Início** | A nota de saúde (a frase, a nota de 0 a 100 com dez traços e os pontos de atenção); "Seu PC", com os cartões Disco do sistema (com a barra de uso), Proteção e Sistema e a linha da última manutenção (a recomendada ou a completa; a rápida, que não conta como a do mês, entra na frase), do reinício pendente e da bateria; "Histórico neste PC" (o espaço liberado nas manutenções, as manutenções feitas e as mudanças anotadas, só o que já aconteceu); e a faixa "Configuração inicial" (atalho, monitor e manutenção agendada) | A tela de cada assunto. Otimizar e Verificar o PC pelos botões da nota; os números de "Histórico neste PC", ao Histórico de manutenções e ao Histórico de mudanças |
-| **Busca (Ctrl+K)** | Acha os 105 itens, as páginas, os ajustes, a Aparência e a Saúde do PC do Início nos três idiomas, por nome, sinônimo, singular ou plural, ou o nome em inglês das ferramentas do Windows, e corrige o erro de digitação. Quem busca pelo nome de uma página vê a página e, logo depois, o caminho recomendado dela; cada resultado diz de onde vem ("Ajustes do Windows > Explorador") | O item |
-| **Verificar o PC** | 10 etapas: espaço e saúde dos discos, temporários, atalhos, memória, o que abre com o Windows, programas desatualizados (o winget corre junto com as outras etapas, com prazo), suporte e atualizações do Windows (com a pausa do Windows Update), proteção, reinício pendente e telas azuis. Corrige num clique o que é seguro | A tela de cada ponto de atenção; sem o winget, o reparo do Instalador de Aplicativo; com as atualizações pausadas e atrasadas, o Windows Update |
+| **Busca (Ctrl+K)** | Acha os 106 itens, as páginas, os ajustes, a Aparência e a Saúde do PC do Início nos três idiomas, por nome, sinônimo, singular ou plural, ou o nome em inglês das ferramentas do Windows, e corrige o erro de digitação. Quem busca pelo nome de uma página vê a página e, logo depois, o caminho recomendado dela; cada resultado diz de onde vem ("Ajustes do Windows > Explorador") | O item |
+| **Verificar o PC** | 11 etapas: espaço e saúde dos discos, temporários, registro, atalhos, memória, o que abre com o Windows, programas desatualizados (o winget corre junto com as outras etapas, com prazo), suporte e atualizações do Windows (com a pausa do Windows Update), proteção, reinício pendente e telas azuis. Corrige num clique o que é seguro | A tela de cada ponto de atenção; sem o winget, o reparo do Instalador de Aplicativo; com as atualizações pausadas e atrasadas, o Windows Update |
 | **Otimizar** | A manutenção do PC em três níveis, escolhidos no começo: a Rápida (4 etapas, alguns minutos, sem perguntas), a Recomendada (9 etapas, a rotina do mês: proteção, atualizações e limpeza) e a Completa (20 etapas, com o reparo do Windows e do disco e as revisões com você). No fim, a faixa diz o que aconteceu e qual etapa pede atenção | A tela que roda sozinha a etapa com problema, pelo botão da faixa |
 | **Monitor na bandeja** | 11 conferências em segundo plano: espaço, reinício, manutenção, proteção, suporte do Windows, programas, dados online, saúde do disco, teste de memória, telas azuis e versão nova do WinForge. Ao abrir, lê de novo o que pedia atenção; um aviso que chega na pausa espera ela terminar. Cada aviso tem uma ação | A tela do aviso |
 | **Manutenção agendada** | Uma limpeza leve e um relatório todo mês, sem abrir o WinForge | — |
@@ -102,6 +102,7 @@ _Libere espaço, do mais seguro ao mais profundo._
 | Remover atalhos quebrados | Atalhos que apontam para o que não existe mais; eles vão para a Lixeira | Arrumar o que sobrou | — |
 | Encontrar arquivos duplicados | Arquivos iguais (mesmo conteúdo) numa pasta; você escolhe o que vai para a Lixeira | Arrumar o que sobrou | — |
 | Restos de programas desinstalados | Pastas que sobraram de programas desinstalados pelo WinForge; você escolhe o que vai para a Lixeira | Arrumar o que sobrou | — |
+| Limpar o registro | Só referências quebradas a programas e arquivos que não existem mais; com backup e desfazer | Avançado | — |
 | Limpar componentes do Windows | Remove da pasta WinSxS, com o DISM, as versões antigas de componentes que as atualizações substituíram | Avançado | Sim |
 | Apagar o espaço livre | Sobrescreve o espaço livre do disco: o que já foi apagado não pode mais ser trazido de volta | Avançado | Sim |
 
@@ -254,7 +255,7 @@ Onde cada sinal aparece além da própria tela (✓ = aparece).
 - o DNS (com desfazer);
 - os itens que abrem com o Windows (com desfazer);
 - os recursos opcionais (com desfazer);
-- as limpezas do registro que as versões até a 5.0.2 fizeram (com desfazer);
+- a limpeza do registro (com desfazer);
 - as teclas que trocam o idioma do teclado (com desfazer);
 - o que sobrou de programas desinstalados, tirado da inicialização (sem desfazer);
 - os atalhos quebrados, os arquivos duplicados, os restos de programas e o que sai da pasta Downloads (para a Lixeira ou em definitivo);
@@ -276,5 +277,6 @@ A lista fica na ordem em que as mudanças foram feitas, a mais recente primeiro,
 | A saúde do disco e as telas azuis no Início | A leitura do disco leva segundos, e o Início precisa abrir rápido. Vale medir a abertura num PC (`logs\abertura.log`) antes; o monitor e o Verificar o PC já cobrem |
 | A saúde do disco na verificação rápida | A leitura do disco é lenta para uma verificação feita para ser rápida |
 | A limpeza de componentes (WinSxS) e Acelerar agora no histórico | Não mudam configuração do Windows: só limpam |
-| Liberar memória e Limpar o registro | Saíram na 6.0. O Windows já esvazia a memória quando falta, e forçar só faz cada programa buscar de novo no disco o que perdeu; e a Microsoft não dá suporte a limpadores de registro (KB 2563254). Nenhum dos dois deixava o PC mais rápido |
+| Liberar memória | Saiu na 6.0. O Windows já esvazia a memória quando falta, e forçar só faz cada programa buscar de novo no disco o que perdeu |
+| O registro no Otimizar | Limpar o registro não deixa o PC mais rápido, e a Microsoft não dá suporte a limpadores de registro (KB 2563254). Ele fica em Limpeza e, desmarcado, no Verificar o PC |
 | O backup dos arquivos pessoais | Seria uma função nova, e não uma integração |

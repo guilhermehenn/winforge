@@ -301,10 +301,16 @@ function Get-WinForgeReportMaintenanceItems {
     }
 
     if ($null -ne $after -and $null -ne $Maintenance.PSObject.Properties["StartedAt"]) {
-        $span = $after.At - $Maintenance.StartedAt
+        # Sem o tempo esperando a pessoa (as manutenções gravadas até a 6.0.1 não o têm). Um minuto ou mais aparece na frase:
+        # senão, a duração não bateria com os horários.
+        $waited = [TimeSpan](Get-WinForgeJsonValue -Object $Maintenance -Name "Waited" -Default ([TimeSpan]::Zero))
+        $span = $after.At - $Maintenance.StartedAt - $waited
 
         if ($span.Ticks -gt 0) {
-            $items += @{ Label = (Get-WinForgeText 'Duração'); Value = (Get-WinForgeText '{0} (das {1} às {2})' "$(Format-WinForgeDuration -Span $span)" "$(Format-WinForgeDateTime -When $Maintenance.StartedAt -Pattern 'HH:mm')" "$(Format-WinForgeDateTime -When $after.At -Pattern 'HH:mm')") }
+            $length = Format-WinForgeDuration -Span $span
+            if ($waited.TotalMinutes -ge 1) { $length = (Get-WinForgeText '{0}, sem contar a espera pelas suas respostas' "$length") }
+
+            $items += @{ Label = (Get-WinForgeText 'Duração'); Value = (Get-WinForgeText '{0} (das {1} às {2})' "$length" "$(Format-WinForgeDateTime -When $Maintenance.StartedAt -Pattern 'HH:mm')" "$(Format-WinForgeDateTime -When $after.At -Pattern 'HH:mm')") }
         }
     }
 

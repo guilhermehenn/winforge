@@ -229,6 +229,9 @@ function Get-WinForgeNavigation {
         (New-WinForgeNavItem -Id "cleanup.leftovers" -Label (Get-WinForgeText 'Restos de programas desinstalados') -Group (Get-WinForgeText 'Arrumar o que sobrou') `
             -Keywords (Get-WinForgeText 'sobras resíduos desinstalado pastas vazias appdata program files revo') `
             -Description (Get-WinForgeText 'Pastas de programas que o WinForge desinstalou') -Detail (Get-WinForgeText 'Pastas que sobraram de programas desinstalados pelo WinForge; você escolhe o que vai para a Lixeira') -Command "Find-WinForgeProgramLeftovers"),
+        (New-WinForgeNavItem -Id "cleanup.registry" -Label (Get-WinForgeText 'Limpar o registro') -Group (Get-WinForgeText 'Avançado') `
+            -Keywords (Get-WinForgeText 'registro regedit chaves inválidas quebradas órfãs sujeira lixo erros do registro limpador') `
+            -Description (Get-WinForgeText 'Só referências quebradas, com backup e desfazer') -Detail (Get-WinForgeText 'Só referências quebradas a programas e arquivos que não existem mais; com backup e desfazer') -Command "Invoke-WinForgeRegistryCleanup"),
         (New-WinForgeNavItem -Id "cleanup.components" -Label (Get-WinForgeText 'Limpar componentes do Windows') -Group (Get-WinForgeText 'Avançado') -Admin `
             -Keywords (Get-WinForgeText 'winsxs dism component store atualizações antigas espaço') `
             -Description (Get-WinForgeText 'Versões antigas que as atualizações deixaram') -Detail (Get-WinForgeText 'Remove da pasta WinSxS, com o DISM, as versões antigas de componentes que as atualizações substituíram') -Command "Invoke-WinForgeComponentCleanup"),

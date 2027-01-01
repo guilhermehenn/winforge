@@ -288,6 +288,7 @@ namespace WinForge
         private volatile bool stopping;
         private volatile GuiProgressInfo progress;
         private int progressVersion;
+        private long waitedTicks;
 
         // O log da sessão: cada linha que as ações escrevem, com a hora (o transcript do PowerShell não vê o que passa
         // por este host). Aberto por Start-WinForgeLogging, fechado por Stop-WinForgeLogging ou ao fechar a janela.
@@ -305,6 +306,9 @@ namespace WinForge
 
         public GuiProgressInfo Progress { get { return progress; } }
         public int ProgressVersion { get { return Volatile.Read(ref progressVersion); } }
+
+        // Quanto tempo as perguntas desta sessão já esperaram a pessoa (Get-WinForgeWaitedTime).
+        public TimeSpan Waited { get { return new TimeSpan(Interlocked.Read(ref waitedTicks)); } }
 
         public static string Sanitize(string value)
         {
@@ -732,7 +736,9 @@ namespace WinForge
                 pending = request;
             }
 
+            System.Diagnostics.Stopwatch waiting = System.Diagnostics.Stopwatch.StartNew();
             request.Done.WaitOne();
+            Interlocked.Add(ref waitedTicks, waiting.Elapsed.Ticks);
 
             lock (promptLock)
             {
@@ -1436,8 +1442,8 @@ function Close-WinForgeGuiSession {
 
 function Test-WinForgeProgressLine {
     <#
-    Linhas que representam apenas o avanço de uma barra (winget, DISM, SFC). A janela substitui a linha anterior
-    em vez de empilhar centenas de atualizações.
+    Linhas que representam apenas o avanço de uma barra (winget, DISM, SFC, CHKDSK, defrag). A janela substitui a linha
+    anterior em vez de empilhar centenas de atualizações.
     #>
     param (
         [AllowEmptyString()]
@@ -1455,7 +1461,8 @@ function Test-WinForgeProgressLine {
     if ($Text -match '^\s*[0-9]{1,3}([.,][0-9]+)?\s*%\s*$') { return $true }
     if ($Text -match '(?i)\b[0-9]{1,3}\s*%\s*(complete|conclu)') { return $true }
 
-    return $false
+    # O que o resumo da saída conta como percentual (Get-WinForgeProgressPercent) também é só o avanço de uma barra.
+    return ($Text.Contains("%") -and $null -ne (Get-WinForgeProgressPercent -Line $Text))
 }
 
 

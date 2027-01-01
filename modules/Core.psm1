@@ -3013,6 +3013,34 @@ function Format-WinForgeDuration {
 }
 
 
+# Quanto tempo esta sessão já esperou uma resposta no menu de texto (Add-WinForgeWaitedTime).
+$script:WinForgeWaited = [TimeSpan]::Zero
+
+
+function Add-WinForgeWaitedTime {
+    param ([TimeSpan]$Span)
+
+    $script:WinForgeWaited += $Span
+}
+
+
+function Get-WinForgeWaitedTime {
+    <#
+    Quanto tempo esta sessão já passou esperando a pessoa responder: as perguntas da janela (GuiUI.Waited, em
+    GuiHost.psm1) e as do menu de texto. As durações do Otimizar o descontam, como o relógio da ação: a pessoa pode
+    responder a última pergunta horas depois, e o PC não trabalhou esse tempo.
+    #>
+    $waited = $script:WinForgeWaited
+    $window = Get-Variable -Name WinForgeGuiHost -Scope Global -ValueOnly -ErrorAction SilentlyContinue
+
+    if ($null -ne $window) {
+        try { $waited += [TimeSpan]$window.GuiUI.Waited } catch { Write-Verbose "Sem o tempo das perguntas da janela: $($_.Exception.Message)" }
+    }
+
+    return $waited
+}
+
+
 # ---------------------------------------------------------------------------
 # Seleção por números ("1,3,5-7")
 # ---------------------------------------------------------------------------
@@ -3253,8 +3281,9 @@ function Get-WinForgeProgressPercent {
     <#
     O percentual de uma linha de progresso do DISM ("[====    25.0%    ====]"), do SFC ("Verification 25% complete."
     / "Verificação 25% concluída." / "Se completó la comprobación de 25%.") ou do winget ("  ████▒▒▒▒  40%" e
-    "  ████▒▒▒▒  512 KB / 1.50 MB"), ou $null quando a linha é outra coisa. Reconhece só esses formatos: o que não for
-    reconhecido continua aparecendo inteiro.
+    "  ████▒▒▒▒  512 KB / 1.50 MB"), do CHKDSK ("Progress: 39235 of 1994752 done; Stage:  1%; Total:  1%; ETA: ...",
+    em qualquer idioma: vale o percentual do estágio) ou do defrag ("Retrim:  77% complete..."), ou $null quando a linha é
+    outra coisa. Reconhece só esses formatos: o que não for reconhecido continua aparecendo inteiro.
     #>
     param ([string]$Line)
 
@@ -3265,7 +3294,10 @@ function Get-WinForgeProgressPercent {
     if ($Line -match '^\s*\[[=\s]*([0-9]{1,3}(?:[.,][0-9]+)?)%[=\s]*\]\s*$') {
         $number = $Matches[1]
     }
-    elseif ($Line -match '^\s*[^0-9%]{1,60}?([0-9]{1,3})%\s+(?:complete|completo|conclu\S*|done)\.?\s*$') {
+    elseif ($Line -match '^\s*[^0-9%]{1,60}?([0-9]{1,3})%\s+(?:complete|completo|conclu[^\s.]*|done)\.{0,3}\s*$') {
+        $number = $Matches[1]
+    }
+    elseif ($Line -match '^\s*[^\s:;]{1,20}:\s*[0-9]+\s+\S+\s+[0-9]+\s+[^;:%]{1,30};\s*[^;:%]{1,30}:\s*([0-9]{1,3})%;\s*[^;:%]{1,30}:\s*[0-9]{1,3}%;') {
         $number = $Matches[1]
     }
     elseif ($Line -match '^\s*Se complet\S*\s+la\s+comprobaci\S*\s+de\s+([0-9]{1,3})\s?%\.?\s*$') {
@@ -3321,8 +3353,11 @@ function Test-WinForgeProgressStepShown {
 function Test-WinForgeEchoLine {
     <#
     Se uma linha da saída de um programa aparece na tela. Os quadros do indicador de espera do winget ("-", "\", "|", "/")
-    nunca aparecem; barras de progresso aparecem uma a cada 10 pontos (Test-WinForgeProgressStepShown); o resto sempre.
-    State é o mesmo @{ Last = -1.0 } durante toda a execução do programa.
+    nunca aparecem; barras de progresso aparecem uma a cada 10 pontos (Test-WinForgeProgressStepShown); uma linha em branco,
+    só a primeira depois de um texto; o resto sempre. O DISM escreve uma linha em branco junto de cada percentual, e sem os
+    percentuais, que são resumidos, elas chegavam às dezenas: os detalhes técnicos, que acompanham o fim da saída, ficavam
+    vazios por minutos.
+    State é o mesmo @{ Last = -1.0 } durante toda a execução do programa. Above guarda o que veio antes desta linha.
     #>
     param (
         [string]$Line,
@@ -3334,10 +3369,19 @@ function Test-WinForgeEchoLine {
     # Os quadros do indicador são curtos; as linhas de verdade quase nunca.
     if ($Line.Length -le 8 -and $Line -match '^[\s\x08]*[-\\|/][\s\x08]*$') { return $false }
 
+    if ([string]::IsNullOrWhiteSpace($Line)) {
+        if ($State["Above"] -in @("Blank", "Progress")) { return $false }
+
+        $State["Above"] = "Blank"
+        return $true
+    }
+
     $percent = $null
 
     # A maioria das linhas não tem "%" nem " / ": nem chama o reconhecedor.
     if ($Line.Contains("%") -or $Line.Contains(" / ")) { $percent = Get-WinForgeProgressPercent -Line $Line }
+
+    $State["Above"] = $(if ($null -eq $percent) { "Text" } else { "Progress" })
 
     if ($null -eq $percent) { return $true }
 
@@ -4517,6 +4561,9 @@ function Set-WinForgeLastMaintenance {
         $Before = $null,
         $After = $null,
 
+        # Quanto desse tempo foi esperando a pessoa (Get-WinForgeWaitedTime): não conta na duração.
+        [TimeSpan]$Waited = [TimeSpan]::Zero,
+
         # Como rodou (o nível do Otimizar: optimize-quick, optimize-recommended ou optimize, a Completa; as manutenções da
         # 3.50 e anteriores, quick, full ou deep); vai para o histórico.
         [string]$ProfileId = "",
@@ -4535,6 +4582,7 @@ function Set-WinForgeLastMaintenance {
             Results   = @($Results)
             Before    = $Before
             After     = $After
+            Waited    = $Waited
         }
 
         try {
@@ -4542,6 +4590,7 @@ function Set-WinForgeLastMaintenance {
                 StartedAt = $StartedAt.ToString("o", [System.Globalization.CultureInfo]::InvariantCulture)
                 Before    = (ConvertTo-WinForgeSnapshotDocument -Snapshot $Before)
                 After     = (ConvertTo-WinForgeSnapshotDocument -Snapshot $After)
+                WaitedSeconds = [int][Math]::Round($Waited.TotalSeconds)
                 Results   = @(
                     foreach ($result in @($Results)) {
                         [ordered]@{
@@ -4563,7 +4612,7 @@ function Set-WinForgeLastMaintenance {
     }
 
     try {
-        $entry = New-WinForgeMaintenanceHistoryEntry -Results $Results -StartedAt $StartedAt -Before $Before -After $After -ProfileId $ProfileId -RunId $RunId
+        $entry = New-WinForgeMaintenanceHistoryEntry -Results $Results -StartedAt $StartedAt -Before $Before -After $After -ProfileId $ProfileId -RunId $RunId -Waited $Waited
         # O "gravou?" não sai daqui: no fim do resumo da manutenção ele apareceria na tela como uma linha "True".
         [void](Add-WinForgeMaintenanceHistory -Entry $entry)
     }
@@ -4607,6 +4656,7 @@ function Get-WinForgeLastMaintenance {
             Results   = @($document.Results)
             Before    = $(if ($null -ne $before) { ConvertFrom-WinForgeSnapshotDocument -Document $before.Value } else { $null })
             After     = $(if ($null -ne $after) { ConvertFrom-WinForgeSnapshotDocument -Document $after.Value } else { $null })
+            Waited    = [TimeSpan]::FromSeconds([Math]::Max(0, [int]((Get-WinForgeJsonValue -Object $document -Name "WaitedSeconds" -Default 0) -as [int])))
         }
     }
     catch {
@@ -4666,7 +4716,10 @@ function New-WinForgeMaintenanceHistoryEntry {
         [string]$ProfileId = "",
 
         # A execução (o Otimizar grava duas vezes a mesma: no fim da parte automática e no fim); "" nas antigas.
-        [string]$RunId = ""
+        [string]$RunId = "",
+
+        # Quanto desse tempo foi esperando a pessoa (Get-WinForgeWaitedTime): a duração é a do trabalho.
+        [TimeSpan]$Waited = [TimeSpan]::Zero
     )
 
     $rows = @($Results | Where-Object { $null -ne $_ })
@@ -4676,7 +4729,7 @@ function New-WinForgeMaintenanceHistoryEntry {
         @($rows | Where-Object { $null -ne $_.PSObject.Properties["Kind"] -and $_.Kind -eq $Kind }).Count
     }
 
-    $seconds = [int][math]::Max(0, [math]::Round(($EndedAt - $StartedAt).TotalSeconds))
+    $seconds = [int][math]::Max(0, [math]::Round(($EndedAt - $StartedAt - $Waited).TotalSeconds))
 
     # O que as etapas disseram ter liberado (Data.FreedBytes: a limpeza e os componentes; o que vai para a Lixeira, como os
     # restos de programas, não conta, porque o espaço só volta quando ela é esvaziada), e não a variação do espaço livre,

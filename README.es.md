@@ -32,7 +32,7 @@ WinForge es un programa gratuito y de código abierto para cuidar Windows 10 y 1
 1. Descarga **WinForge.zip** y extrae la carpeta completa (clic derecho > **Extraer todo**).
 2. Abre **WinForge-Setup.cmd** y acepta el aviso de administrador de Windows. WinForge queda en el menú Inicio y en **Configuración > Aplicaciones**.
 3. Abre WinForge. En el **Inicio**, la nota de salud dice cómo está el PC, y dos botones se encargan del resto:
-   - **Revisar el PC** revisa el PC en 10 pasos y corrige con un clic lo que es seguro;
+   - **Revisar el PC** revisa el PC en 11 pasos y corrige con un clic lo que es seguro;
    - **Optimizar** tiene tres niveles: la optimización rápida, en minutos y sin preguntas; la recomendada, para cada mes; y la completa, que también repara Windows y el disco (puede tardar más de una hora). Las preguntas vienen al principio y después sigue solo.
 
 ¿Prefieres no instalarlo? Abre **WinForge.cmd** directamente desde la carpeta extraída.

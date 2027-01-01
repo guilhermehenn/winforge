@@ -32,7 +32,7 @@ WinForge is a free, open-source maintenance tool for Windows 10 and 11. It clean
 1. Download **WinForge.zip** and extract the whole folder (right-click > **Extract All**).
 2. Open **WinForge-Setup.cmd** and accept the Windows administrator prompt. WinForge shows up in the Start menu and in **Settings > Apps**.
 3. Open WinForge. On **Home**, the health score tells you how the PC is doing, and two buttons take care of the rest:
-   - **Check the PC** checks the PC in 10 steps and fixes what is safe with one click;
+   - **Check the PC** checks the PC in 11 steps and fixes what is safe with one click;
    - **Optimize** has three levels: the quick optimization, in minutes and with no questions; the recommended one, for every month; and the full one, which also repairs Windows and the disk (it can take more than an hour). The questions come first, then it carries on by itself.
 
 Rather not install? Open **WinForge.cmd** straight from the extracted folder.

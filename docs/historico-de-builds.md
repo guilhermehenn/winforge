@@ -4,7 +4,7 @@ O detalhe de cada build do WinForge, da mais nova para a mais antiga. O resumo d
 
 ## Build 6.0.2
 
-A 6.0.2 corrige três problemas que apareceram no uso da 6.0.1, e o mesmo defeito onde mais ele podia acontecer.
+A 6.0.2 corrige cinco problemas que apareceram no uso da 6.0.1, e o mesmo defeito onde mais ele podia acontecer, e traz de volta Limpar o registro.
 
 ### Mudou para quem usa
 
@@ -23,6 +23,11 @@ A 6.0.2 corrige três problemas que apareceram no uso da 6.0.1, e o mesmo defeit
 - **O ajuste que o Windows recusa neste PC,** ou que não mantém, sai das listas até a build do Windows mudar ou por 90 dias. Antes, a revisão do Otimizar o oferecia de novo.
 - **O andamento de um programa só** corre sem porcentagem; antes, mostrava 0% do começo ao fim. O mesmo em Remover aplicativos, nos recursos do Windows e na correção de um ponto só do Verificar o PC.
 - **Uma pergunta com outra janela na frente** faz o botão do WinForge piscar na barra de tarefas.
+- **Os Detalhes técnicos vazios:** o DISM escreve uma linha em branco junto de cada porcentagem. O WinForge mostra uma porcentagem a cada 10 pontos e deixava passar todas as linhas em branco: até 70 seguidas num reparo comum, e mais quando o DISM para por minutos em 62%. O painel acompanha o fim da saída, e só elas ficavam à vista. Agora a linha em branco de uma porcentagem não aparece, duas linhas em branco não se seguem, e a porcentagem nova troca a anterior no mesmo lugar. Vale para o DISM, o SFC, o CHKDSK, o desfragmentador, o winget e tudo que o WinForge roda, na janela, no menu de texto e no log.
+- **O progresso do CHKDSK e do desfragmentador resumido,** como o do DISM: o CHKDSK escrevia duas linhas de progresso por segundo, umas 55 num disco comum, e elas empurravam o resto do texto. No painel, a nova troca a anterior; no log, fica uma a cada 10 pontos. O do SFC em espanhol também passa a trocar.
+- **A duração do Otimizar sem a espera pela pessoa:** cada etapa do resumo, o histórico (e a média dele) e o relatório descontam o tempo das perguntas, como o relógio da ação já fazia. Antes, a revisão dos ajustes respondida à noite dizia "4h 51min", e o histórico, quase 5 horas de otimização para 8 minutos de trabalho. O relatório diz quando houve espera, porque mostra também os horários. As entradas antigas do histórico ficam como estão.
+- **Uma ação que ainda não escreveu nada** (o Verificar o PC, a Auditoria de segurança e as outras que leem o PC antes) mostra "Nenhuma saída até agora." no painel.
+- **Limpar o registro voltou,** em Limpeza e, desmarcado, no Verificar o PC (agora são 11 etapas). Procura em sete lugares: desinstaladores, inicialização, atalhos de nome, nomes guardados pelo Explorador, bibliotecas compartilhadas (desmarcadas), ajudas e fontes. Só entra o que aponta para um arquivo que não existe mais num disco do PC; os pacotes do Windows Installer, os componentes do sistema e o que ainda tem sinal de programa instalado ficam de fora. Em relação à 5.0.2: uma pergunta só, a conferência dos caminhos de 32 bits em todos os lugares, e uma chave que o Windows não deixa ler não esconde mais as outras.
 
 ### Por dentro
 
@@ -31,6 +36,10 @@ A 6.0.2 corrige três problemas que apareceram no uso da 6.0.1, e o mesmo defeit
 - **`Confirm-WinForgeWingetUpgrades`** confere as versões depois de atualizar; `Save-WinForgeUpgradeOutcomes` e `Select-WinForgeStuckUpgrades` guardam e separam o que não pega (`StuckUpgrades`, em `settings.json`).
 - **`Retired`** marca um ajuste aposentado no catálogo; `Set-WinForgeTweakRefused` guarda a recusa do Windows (`RefusedTweaks`).
 - **A árvore de processos** (`Get-WinForgeDescendantProcesses`, `Stop-WinForgeChildTools`) passou do GuiHost.psm1 para o Core.psm1.
+- **`Test-WinForgeEchoLine`** (Core.psm1) decide também as linhas em branco, e `Complete-GuiOutputLine` (MainWindow.Output.ps1) não empilha duas.
+- **`Get-WinForgeWaitedTime`** (Core.psm1) diz quanto tempo a sessão já esperou respostas, na janela (`GuiUI.Waited`) e no menu de texto (`Read-WinForgeHostLine`). O `last-maintenance.json` ganhou o `WaitedSeconds`; as versões anteriores o ignoram.
+- **`.github/dependabot.yml`:** uma vez por mês, o Dependabot procura versões novas das Actions que o CI usa.
+- **O backup da limpeza do registro,** como Administrador, é montado numa pasta que só os Administradores alteram, e a pasta dos backups é recusada quando aponta para outro lugar.
 
 ## Build 6.0.1
 
